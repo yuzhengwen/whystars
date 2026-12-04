@@ -1,6 +1,13 @@
 "use client";
 import React, { useState } from "react";
-import { Download, FileImage, FileJson, FileText, Loader2 } from "lucide-react";
+import {
+  CalendarDays,
+  Download,
+  FileImage,
+  FileJson,
+  FileText,
+  Loader2,
+} from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuItem,
@@ -20,6 +27,7 @@ import {
   hasExportableLessons,
   type TimetableExportInput,
 } from "@/lib/exportTimetable";
+import { buildIcal } from "@/lib/exportIcal";
 
 type Props = {
   mods: IMod[];
@@ -84,6 +92,30 @@ const DownloadButton = ({ mods, modIndexesBasic, modColors, title }: Props) => {
           onClick={() => run(() => downloadTimetablePng(input, `${base}.png`))}
         >
           <FileImage /> Image (PNG)
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          title="One week of classes; set them to repeat in your calendar app"
+          onClick={() =>
+            run(() =>
+              downloadBlob(
+                new Blob(
+                  [
+                    buildIcal({
+                      mods,
+                      modIndexesBasic,
+                      calendarName: input.semesterLabel
+                        ? `${title} (${input.semesterLabel})`
+                        : title,
+                    }),
+                  ],
+                  { type: "text/calendar;charset=utf-8" }
+                ),
+                `${base}.ics`
+              )
+            )
+          }
+        >
+          <CalendarDays /> Calendar (iCal)
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() =>

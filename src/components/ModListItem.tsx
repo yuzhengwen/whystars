@@ -49,10 +49,14 @@ const ModListItem: React.FC<ModListItemProps> = ({
     <div className="flex flex-col items-start w-full p-4 border-b-2">
       <div className="flex w-full justify-between items-start">
         <span>{mod.course_name}</span>
-        <X
-          className="cursor-pointer flex-shrink-0"
+        <button
+          type="button"
+          aria-label={`Remove ${mod.course_code}`}
+          className="cursor-pointer flex-shrink-0 rounded-md p-1 -m-1 transition-colors hover:bg-black/10 dark:hover:bg-white/15"
           onClick={() => onRemove(mod)}
-        />
+        >
+          <X />
+        </button>
       </div>
       <div className="mb-2">
         <span>{mod.course_code}</span>

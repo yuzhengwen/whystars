@@ -12,6 +12,7 @@ import {
   modIndexToSimple,
 } from "@/types/modtypes";
 import { TimetableGrid } from "@/types/TimetableGrid";
+import { findExamClashes } from "@/lib/exams";
 
 const maxSchedules = 100;
 // Upper bound on index placements tried, so a pathological input can't freeze the tab.
@@ -27,6 +28,16 @@ export const generateSchedules = async (
   }
   if (checkLecturesClash(selectedMods)) {
     return { generatedSchedules: [], error: "Lectures clash" };
+  }
+  // exams don't depend on the index, so no combination can fix an exam clash
+  const examClashes = findExamClashes(selectedMods);
+  if (examClashes.length > 0) {
+    return {
+      generatedSchedules: [],
+      error: `Exams clash: ${examClashes
+        .map(({ a, b }) => `${a.course_code} & ${b.course_code}`)
+        .join(", ")}`,
+    };
   }
 
   let filteredMods = selectedMods;

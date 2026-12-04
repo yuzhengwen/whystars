@@ -2,6 +2,7 @@ import AddModButton from "@/components/AddModButton";
 import { fetchMods } from "@/actions/getMods";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { examBookLabel } from "@/lib/exams";
 
 export default async function Page({
   params,
@@ -21,6 +22,28 @@ export default async function Page({
           <p className="text-lg mb-2">Course Code: {data.course_code}</p>
           <p className="text-lg mb-2">AUs: {data.academic_units}</p>
         </div>
+        <section className="mb-4">
+          <h2 className="text-lg font-semibold">Exam</h2>
+          {data.exam ? (
+            <div>
+              <p>
+                {data.exam.day}, {data.exam.date} · {data.exam.time} ·{" "}
+                {data.exam.duration}
+              </p>
+              <p className="text-muted-foreground">
+                {data.exam.venue ? `Venue: ${data.exam.venue}` : "Venue not published yet"}
+                {" · "}
+                {examBookLabel(data.exam) ?? "Closed book"}
+              </p>
+            </div>
+          ) : (
+            <p className="text-muted-foreground">
+              {data.exam === null
+                ? "No exam"
+                : "Exam timetable not published yet"}
+            </p>
+          )}
+        </section>
         <AddModButton mod={data} />
         <table className="min-w-full border-collapse border border-gray-200 mt-5">
           <thead>

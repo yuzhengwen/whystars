@@ -1,5 +1,5 @@
 "use server";
-import { IMod } from "@/lib/models/modModel";
+import { IExam, IMod } from "@/lib/models/modModel";
 import { ModBasicInfoSchema, ModInfoBasic } from "@/types/modtypes";
 import { getSelectedSemester } from "@/lib/semester";
 
@@ -11,6 +11,24 @@ const MAX_MODS_PER_REQUEST = 30;
 // server instance rather than once per module lookup.
 type CacheEntry = { expires: number; mods: Promise<Map<string, IMod>> };
 const fullDataCache = new Map<string, CacheEntry>();
+
+/**
+ * The semester's exams by course code, or null if there's no exam timetable
+ * (not published yet, or it couldn't be fetched) — modules still load without it.
+ */
+async function fetchExamMap(sem: string): Promise<Map<string, IExam> | null> {
+  try {
+    const res = await fetch(`${process.env.DATA_BASE_URL}/${sem}/exam_data.json`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const exams: IExam[] = await res.json();
+    return new Map(exams.map((e) => [e.course_code, e]));
+  } catch (err) {
+    console.error(`Couldn't load exams for ${sem}:`, err);
+    return null;
+  }
+}
 
 async function getModMap(): Promise<Map<string, IMod>> {
   const sem = await getSelectedSemester();
@@ -27,7 +45,13 @@ async function getModMap(): Promise<Map<string, IMod>> {
       throw new Error("Failed to fetch data");
     }
     const data: IMod[] = await res.json();
-    return new Map(data.map((mod) => [mod.course_code, mod]));
+    const exams = await fetchExamMap(sem);
+    return new Map(
+      data.map((mod) => [
+        mod.course_code,
+        { ...mod, exam: exams ? (exams.get(mod.course_code) ?? null) : undefined },
+      ])
+    );
   })();
   const entry = { expires: Date.now() + CACHE_TTL_MS, mods };
   fullDataCache.set(sem, entry);
@@ -37,14 +61,6 @@ async function getModMap(): Promise<Map<string, IMod>> {
   });
   return mods;
 }
-
-export const fetchMod = async (courseCode: string): Promise<IMod> => {
-  const mod = (await getModMap()).get(courseCode);
-  if (!mod) {
-    throw new Error("No mod found");
-  }
-  return mod;
-};
 
 /**
  * Returns the mods that exist in the current semester's data.

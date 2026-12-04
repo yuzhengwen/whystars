@@ -16,8 +16,9 @@ items are documented in [2026-12-audit-fixes.md](./2026-12-audit-fixes.md).
 
 - `askAI` (`src/lib/gemini.ts`) requires sign-in but has no rate limit. It is
   currently unused (`<AiButton />` is commented out).
-- `fetchMod` / `fetchModList` in `src/actions/getMods.ts` are public server
-  actions (expected — module data is public), now backed by an in-memory cache.
+- `fetchMods` / `fetchModList` in `src/actions/getMods.ts` are public server
+  actions, and `GET /api/mods` is a public route (expected — module data is
+  public), backed by an in-memory cache.
 
 ## Stability
 

@@ -180,11 +180,11 @@ timetables lost their courses. Older semesters are still in R2.
   selected semester. The in-memory full-data cache is now keyed per semester.
 - `src/components/navbar/SemesterSwitcher.tsx` (new) + `NavBar.tsx` — dropdown
   in the header. The header still renders if semesters can't be loaded.
-- `src/stores/useTimetableStore.ts` — the local working timetable is kept **per
-  semester** (`semester`, `bySemester`, `switchSemester`). Switching stashes the
-  current list and restores the other semester's. Existing local data is
-  adopted as the current semester's on first load. Switching also clears the
-  open cloud timetable so "Save" can't write one semester's mods into another.
+- `src/stores/useTimetableStore.ts` — the local working timetable belongs to
+  one semester (`semester`, `switchSemester`). **Switching semester clears it**
+  and closes any open timetable, so the planner shows "Select or Create
+  Timetable". (An earlier version kept a list per semester; replaced, see §16.)
+  Existing local data is adopted as the current semester's on first load.
 - `/mods` shows the selected semester instead of the hardcoded "AY2025/26";
   `/mods/[slug]` dropped `generateStaticParams` (it hardcoded `2025_2` and
   would bake one semester into static pages).
@@ -416,3 +416,106 @@ This also cuts the number of blocks drawn when a module's indexes are expanded.
 in `LessonBlock.tsx`) after rendering and on resize, and raises the height of
 the 30-minute rows (minimum 3rem) until the most text-heavy block fits. The
 time labels and hourly shading follow the row height.
+
+## 15. Exams
+
+The scraper now uploads `{YYYY_S}/exam_data.json` (NTU exam timetable) next to
+the module data.
+
+- `src/actions/getMods.ts` loads the selected semester's exams with the module
+  data and attaches each module's exam as `mod.exam` (`IExam`; `null` = no exam
+  for that module; `undefined` = no exam timetable for the semester yet, or it
+  couldn't be fetched — modules still load).
+- **Module page** (`mods/[slug]`): an Exam section with day, date, time,
+  duration, venue (or "not published yet") and open-book marking.
+- **Planner**: an "Exams" list below the module list (`ExamList.tsx`) shows
+  the selected modules' exams in date order, each with its module code and
+  name. Modules without an exam are left out.
+- **Exam clashes** (`src/lib/exams.ts`, `findExamClashes`): two exams clash if
+  they're on the same date and their start..start+duration overlap. A clash
+  makes the timetable "Contains Clashes", is listed ("Exam clash: A & B …"),
+  and shows both exams in red in the Exams list. Schedule generation refuses up front
+  when the selected modules' exams clash, since no choice of index can fix it.
+
+## 16. Switching semester clears the working timetable
+
+- Changing semester (header switcher, or opening a timetable from another
+  semester) empties the working timetable and closes the open timetable; the
+  planner lands on "Select or Create Timetable".
+- Before switching, `useUnsavedTimetableCheck` checks whether anything would be
+  lost: no timetable open (an open one autosaves), the working timetable has
+  modules, and no saved timetable of its semester has exactly those indexes.
+  - Signed in: `SaveCurrentTimetableDialog` asks "Do you want to save current
+    timetable?". Yes → name → saved under the **current** semester, then
+    switch. No → switch. Closing the dialog cancels.
+  - Signed out: "Clear current timetable?" with Cancel / Continue.
+- Used by the header `SemesterSwitcher`, `PendingTimetableGate` (a
+  `?timetableId` link to another semester) and, as before, the timetable
+  dropdown.
+- If the server's semester changes without the user choosing it (e.g. a new
+  semester is published and the user never picked one, or cookies were
+  cleared) while the working timetable has modules, the switcher sets the
+  cookie back to the working timetable's semester instead of silently clearing
+  it.
+
+## 17. Calendar (iCal) export
+
+- Download → "Calendar (iCal)" saves `{timetable}-{semester}.ics`
+  (`src/lib/exportIcal.ts`).
+- Each class starts in the current week (next week's on a weekend) and
+  **repeats weekly with no end date** (`RRULE:FREQ=WEEKLY`). No semester dates
+  or teaching-week rules: the user ends or edits the series in their calendar
+  app.
+- One event per class (rows that only differ by venue/weeks are merged, as on
+  screen). Title "SC2008 LEC/STUDIO"; location lists all its venues
+  ("LT2A / ONLINE"); notes hold the module name, index, group and NTU's
+  venue/week lines as-is. Times are Asia/Singapore.
+- Classes with no day/time are left out; exams aren't included.
+
+## 18. Validating the stored working timetable
+
+zustand's `persist` merges whatever is in `localStorage["timetable-store"]`
+over the initial state without checking it. A `modIndexesBasic` that wasn't an
+array (old app version, manual edit) crashed the planner
+(`modIndexesBasic.filter is not a function`).
+
+- `useTimetableStore` now has a `merge` that validates on load:
+  `sanitizeModIndexes` (`src/types/modtypes.ts`) keeps only
+  `{courseCode, courseName, index}` string entries with a non-empty code,
+  trims/upper-cases codes, keeps the first entry per module and caps the list
+  at 50; anything not an array becomes `[]`. `semester` must be a `YYYY_S`
+  key, else `null`. Unparseable JSON already fell back to the defaults.
+- `setModIndexesBasic` and opening a saved timetable use the same sanitizer
+  (a damaged saved list keeps its valid entries instead of becoming empty).
+- After module details load, a stored index the module no longer has is
+  replaced with its first index (before, the grid drew the first index while
+  the picker showed the stale one). Modules with no indexes are listed as
+  "not offered this semester" instead of crashing the grid.
+- `loadMods` splits requests into 30 codes each (the API limit), so a list
+  longer than 30 no longer fails to load entirely.
+- The persist `version` stays 0: changing it without a `migrate` would make
+  zustand discard every user's stored timetable.
+
+Tested in Chrome by writing bad values to localStorage: non-array, mixed
+valid/invalid/duplicate entries with a non-existent index, bad semester,
+invalid JSON, `state: null`. All load without errors; the old code crashed on
+the non-array case.
+
+## 19. Modules that no longer exist
+
+A stored or saved module code missing from the selected semester's data:
+
+- Planner: listed under Modules as "not offered this semester" with a remove
+  button; it's kept in the timetable (and in a saved one) but left out of the
+  grid, AUs, clash checks, exams, Generate Schedules and every export.
+  `fetchMods` skips unknown codes instead of failing the whole list.
+- `/mods/CODE`: 404 page.
+- Adding (search or "Add to Timetable" / `/plan?add=CODE`) is unified with
+  the above: the module is always added. If it exists it gets its first index;
+  if it doesn't exist or has no indexes it's added anyway (no index) and shows
+  as the same greyed, struck-through "not offered this semester" row, left out
+  of the grid. Adding a module already in the timetable keeps its chosen index.
+  (Before: a missing code was silently logged; one with no indexes alerted.)
+- Adding goes through `/api/mods`; the `fetchMod` server action was removed.
+- A module with no indexes this semester is treated as not offered.
+- A stored index the module doesn't have is replaced with its first index.

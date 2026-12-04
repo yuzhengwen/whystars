@@ -188,7 +188,8 @@ const UserTimetableSelect = () => {
       </div>
       {savePrompt && (
         <SaveCurrentTimetableDialog
-          targetName={savePrompt.name}
+          consequence={`Opening “${savePrompt.name}” will replace it.`}
+          then={`open “${savePrompt.name}”`}
           moduleCount={modIndexesBasic.length}
           existingNames={timetables.map((t) => t.name)}
           onCancel={() => setSavePrompt(null)}

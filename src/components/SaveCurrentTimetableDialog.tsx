@@ -14,15 +14,19 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
 type Props = {
-  /** Timetable the user picked, opened after this dialog. */
-  targetName: string;
+  /** What happens to the working timetable, e.g. "Opening “Plan B” will replace it." */
+  consequence: string;
+  /** What happens after saving, e.g. "open “Plan B”" or "switch to AY2026/27 Sem 1". */
+  then: string;
+  /** False when the user can't save (not signed in): only confirm or cancel. */
+  canSave?: boolean;
   /** Number of modules in the unsaved working timetable. */
   moduleCount: number;
   /** Names already used, to stop duplicates (same rule as the dropdown). */
   existingNames: string[];
   /** Save the working timetable under `name`. Throws on failure. */
   onSave: (name: string) => Promise<void>;
-  /** Continue to the picked timetable without saving. */
+  /** Continue without saving. */
   onDiscard: () => void;
   /** Close without doing anything. */
   onCancel: () => void;
@@ -34,7 +38,9 @@ type Props = {
  * create-timetable form; No continues without saving.
  */
 export default function SaveCurrentTimetableDialog({
-  targetName,
+  consequence,
+  then,
+  canSave = true,
   moduleCount,
   existingNames,
   onSave,
@@ -71,14 +77,32 @@ export default function SaveCurrentTimetableDialog({
       }}
     >
       <DialogContent>
-        {step === "ask" ? (
+        {!canSave ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Clear current timetable?</DialogTitle>
+              <DialogDescription>
+                Your current timetable ({moduleCount} module
+                {moduleCount === 1 ? "" : "s"}) will be cleared. {consequence}{" "}
+                Sign in to save timetables.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={onDiscard}>
+                Continue
+              </Button>
+            </DialogFooter>
+          </>
+        ) : step === "ask" ? (
           <>
             <DialogHeader>
               <DialogTitle>Do you want to save current timetable?</DialogTitle>
               <DialogDescription>
                 Your current timetable ({moduleCount} module
-                {moduleCount === 1 ? "" : "s"}) isn&rsquo;t saved. Opening
-                &ldquo;{targetName}&rdquo; will replace it.
+                {moduleCount === 1 ? "" : "s"}) isn&rsquo;t saved. {consequence}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -100,8 +124,7 @@ export default function SaveCurrentTimetableDialog({
             <DialogHeader>
               <DialogTitle>Create timetable</DialogTitle>
               <DialogDescription>
-                Save your current timetable under a new name, then open
-                &ldquo;{targetName}&rdquo;.
+                Save your current timetable under a new name, then {then}.
               </DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-1 py-4">
