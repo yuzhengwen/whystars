@@ -83,6 +83,7 @@ model timetable {
   id          Int      @id @default(autoincrement())
   name        String   @default("Default Timetable")
   modindexes  Json     @default("[]") // Default to an empty array
+  semester    String?  // e.g. "2026_2"; null for timetables saved before semesters were tracked
   userId      String
   User        User     @relation(fields: [userId], references: [id])
 }

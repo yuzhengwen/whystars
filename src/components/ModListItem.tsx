@@ -74,10 +74,15 @@ const ModListItem: React.FC<ModListItemProps> = ({
         />
         <ColorPicker background={background} setBackground={setBackground} />
         <Tooltip>
-          <TooltipTrigger>
-            <div onClick={() => setLocked(!locked)} className="cursor-pointer">
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => setLocked(!locked)}
+              className="cursor-pointer"
+              aria-label={locked ? "Unlock index" : "Lock index"}
+            >
               {locked ? <Pin /> : <PinOff />}
-            </div>
+            </button>
           </TooltipTrigger>
           <TooltipContent>
             <p>Lock this index for timetable generation</p>

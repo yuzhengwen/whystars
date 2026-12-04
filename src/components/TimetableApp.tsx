@@ -2,7 +2,8 @@
 import ModListItem from "@/components/ModListItem";
 import TimetableDiv from "@/components/TimetableDiv";
 import { IMod } from "@/lib/models/modModel";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import ModSearchBar from "@/components/ModSearchBar";
 import {
   ModInfoBasic,
@@ -18,6 +19,7 @@ import { useInitialTimetable } from "@/context/TimetableContexts";
 import DownloadButton from "./DownloadButton";
 import { useModColorStore } from "@/stores/useModColorStore";
 import { useTimetableGrid } from "@/hooks/useTimetableGrid";
+import { X } from "lucide-react";
 
 export default function TimetableApp() {
   const session = useSession();
@@ -27,19 +29,40 @@ export default function TimetableApp() {
     setCourseIndex,
     removeCourse,
     setCurrentTimetable,
+    currentTimetable,
   } = useTimetableStore();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const modColors = useModColorStore((state) => state.modColors);
   const [mods, setMods] = useState<IMod[]>([]); // contains full mod details
   // mods list with full details automatically updated
   // this has some delay, which means if any component is relying on this, there will be some delay
 
+  // course codes covered by the last completed fetch
+  const [fetchedCodes, setFetchedCodes] = useState<Set<string>>(new Set());
   useEffect(() => {
-    async function fetchAndSetMods(courseCodes: string[]) {
-      const newMods = await fetchMods(courseCodes);
-      setMods(newMods);
-    }
-    fetchAndSetMods(modIndexesBasic.map((m) => m.courseCode));
+    let cancelled = false; // ignore responses from superseded requests
+    const codes = modIndexesBasic.map((m) => m.courseCode);
+    fetchMods(codes)
+      .then((newMods) => {
+        if (cancelled) return;
+        setMods(newMods);
+        setFetchedCodes(new Set(codes));
+      })
+      .catch((err) => console.error("Failed to load mods:", err));
+    return () => {
+      cancelled = true;
+    };
   }, [modIndexesBasic]);
+
+  // courses saved in the timetable that aren't in the current semester's data
+  // (only codes a completed fetch asked for, so newly added mods don't flash here)
+  const unavailableMods = useMemo(() => {
+    const loaded = new Set(mods.map((m) => m.course_code));
+    return modIndexesBasic.filter(
+      (m) => fetchedCodes.has(m.courseCode) && !loaded.has(m.courseCode)
+    );
+  }, [mods, modIndexesBasic, fetchedCodes]);
 
   // for the input fields to sync with the selected mod indexes
   const selectedIndexes = useMemo(() => {
@@ -59,21 +82,85 @@ export default function TimetableApp() {
   const initialTimetable = useInitialTimetable();
   useEffect(() => {
     if (!initialTimetable) return;
+    // Already open (e.g. came back from another page, or the URL was just
+    // tidied): the local copy is the newest and is being autosaved, so keep it.
+    if (useTimetableStore.getState().currentTimetable?.id === initialTimetable.id)
+      return;
     setCurrentTimetable(initialTimetable);
-    const selectedIndexes: ModIndexBasic[] = ModIndexBasicArraySchema.parse(
+    const parsed = ModIndexBasicArraySchema.safeParse(
       initialTimetable.modindexes
     );
-    setModIndexesBasic(selectedIndexes);
+    setModIndexesBasic(parsed.success ? parsed.data : []);
   }, [setModIndexesBasic, initialTimetable, setCurrentTimetable]);
 
-  const handleAddMod = async (selected: ModInfoBasic) => {
-    const newMod = await fetchMod(selected.course_code);
-    setCourseIndex(
-      newMod.course_code,
-      newMod.course_name,
-      newMod.indexes[0].index
+  // Came back to /plan (e.g. via the nav link) while a cloud timetable is
+  // open in this session: put its id back in the URL instead of dropping it.
+  const urlTimetableId = searchParams.get("timetableId");
+  useEffect(() => {
+    if (session.status !== "authenticated") return;
+    if (urlTimetableId || initialTimetable || !currentTimetable) return;
+    const params = new URLSearchParams(window.location.search);
+    params.set("timetableId", String(currentTimetable.id));
+    router.replace(`/plan?${params.toString()}`);
+  }, [
+    session.status,
+    urlTimetableId,
+    initialTimetable,
+    currentTimetable,
+    router,
+  ]);
+
+  const addModByCode = useCallback(
+    async (courseCode: string) => {
+      const newMod = await fetchMod(courseCode);
+      if (newMod.indexes.length === 0) {
+        alert(`${courseCode} has no indexes this semester.`);
+        return;
+      }
+      setCourseIndex(
+        newMod.course_code,
+        newMod.course_name,
+        newMod.indexes[0].index
+      );
+    },
+    [setCourseIndex]
+  );
+  const handleAddMod = (selected: ModInfoBasic) =>
+    addModByCode(selected.course_code).catch((err) =>
+      console.error("Failed to add mod:", err)
     );
-  };
+
+  // "/plan?add=CODE" (from a module page's "Add to Timetable"): add it once the
+  // timetable is loaded, so loading the cloud timetable can't overwrite it.
+  const addCode = searchParams.get("add");
+  const handledAdd = useRef<string | null>(null);
+  useEffect(() => {
+    if (!addCode || handledAdd.current === addCode) return;
+    if (session.status === "loading") return;
+    if (session.status === "authenticated") {
+      // wait until the timetable in the URL is loaded, or until the URL has
+      // been pointed at the already-open one (effect above)
+      if (initialTimetable && currentTimetable?.id !== initialTimetable.id)
+        return;
+      if (!initialTimetable && currentTimetable) return;
+    }
+    handledAdd.current = addCode;
+    addModByCode(addCode)
+      .catch((err) => console.error("Failed to add mod:", err))
+      .finally(() => {
+        const params = new URLSearchParams(window.location.search);
+        params.delete("add");
+        const qs = params.toString();
+        router.replace(qs ? `/plan?${qs}` : "/plan");
+      });
+  }, [
+    addCode,
+    addModByCode,
+    currentTimetable,
+    initialTimetable,
+    router,
+    session.status,
+  ]);
 
   // show validity of timetable
   const [valid, setValid] = useState(true);
@@ -138,6 +225,27 @@ export default function TimetableApp() {
             </div>
           )}
         </div>
+        {unavailableMods.map((m) => (
+          <div
+            key={m.courseCode}
+            className="flex w-full items-start justify-between gap-2 p-4 border-b-2 text-muted-foreground"
+          >
+            <div className="flex flex-col">
+              <span className="line-through">{m.courseName}</span>
+              <span className="text-sm">
+                {m.courseCode} · index {m.index} — not offered this semester
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-label={`Remove ${m.courseCode}`}
+              className="cursor-pointer flex-shrink-0"
+              onClick={() => removeCourse(m.courseCode)}
+            >
+              <X />
+            </button>
+          </div>
+        ))}
         {mods.map((mod: IMod) => (
           <ModListItem
             key={mod.course_code}

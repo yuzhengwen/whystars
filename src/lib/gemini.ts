@@ -3,6 +3,7 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { IIndex } from "./models/modModel";
 import { fetchMods } from "@/actions/getMods";
+import { getUserId } from "@/auth";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
@@ -18,7 +19,22 @@ type FormattedMods = {
     }[];
   }[];
 };
+const MAX_AI_COURSES = 10;
+
 export async function askAI(courseCodes: string[]): Promise<string> {
+  // Server actions are public HTTP endpoints: require a signed-in user so
+  // anonymous callers can't spend the Gemini quota.
+  if (!(await getUserId())) {
+    throw new Error("User not authenticated");
+  }
+  if (
+    !Array.isArray(courseCodes) ||
+    courseCodes.length === 0 ||
+    courseCodes.length > MAX_AI_COURSES ||
+    !courseCodes.every((c) => typeof c === "string" && /^[A-Za-z0-9]{2,10}$/.test(c))
+  ) {
+    throw new Error("Invalid course codes");
+  }
   const mods = await fetchMods(courseCodes);
   const formattedMods: FormattedMods[] = [];
   mods.forEach((mod) => {
@@ -120,8 +136,5 @@ export async function askAI(courseCodes: string[]): Promise<string> {
       },
     },
   });
-  const text = response.text ?? "No response text available";
-
-  console.log(`Prompt: ${prompt}`);
-  return text;
+  return response.text ?? "No response text available";
 }

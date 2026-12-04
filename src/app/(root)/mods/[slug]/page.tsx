@@ -1,20 +1,7 @@
-import { IMod } from "@/lib/models/modModel";
 import AddModButton from "@/components/AddModButton";
-import { ModBasicInfoSchema } from "@/types/modtypes";
-import { fetchMod } from "@/actions/getMods";
+import { fetchMods } from "@/actions/getMods";
 import Link from "next/link";
-
-export async function generateStaticParams() {
-  const res = await fetch(`${process.env.DATA_BASE_URL}/2025_2/module_list.json`, {
-    cache: "force-cache",
-    next: { revalidate: 28800 }, // 8 hours
-  });
-  const data = await res.json();
-  const parsedData = ModBasicInfoSchema.parse(data);
-  return parsedData.map((mod) => ({
-    slug: mod.course_code,
-  }));
-}
+import { notFound } from "next/navigation";
 
 export default async function Page({
   params,
@@ -22,17 +9,9 @@ export default async function Page({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const data: IMod = await fetchMod(slug);
-  if (!data) {
-    return (
-      <div className="flex flex-col items-center justify-center h-screen">
-        <h1 className="text-3xl font-bold mb-4">Module not found</h1>
-        <p className="text-lg mb-2">The requested module does not exist.</p>
-        <p className="text-lg mb-2">Please check the URL or try again later.</p>
-      </div>
-    );
-  } else {
-    return (
+  const [data] = await fetchMods([slug]);
+  if (!data) notFound();
+  return (
       <div className="flex flex-col items-start justify-center w-5/6 md:w-2xl m-5">
         <Link href="/mods" className="text-blue-600 mb-4">
           Back to Module List
@@ -76,6 +55,5 @@ export default async function Page({
           </tfoot>
         </table>
       </div>
-    );
-  }
+  );
 }

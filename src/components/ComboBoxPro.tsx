@@ -21,6 +21,8 @@ import { cn } from "@/lib/utils";
 export type ComboboxOptions = {
   value: string;
   label: string;
+  /** Secondary text shown in lighter print at the side of the option. */
+  description?: string;
 };
 
 interface ComboboxProps {
@@ -131,11 +133,12 @@ export function ComboBoxPro({
         </PopoverTrigger>
         <PopoverContent className="w-72 max-w-sm p-0">
           <Command
-            filter={(value, search) => {
-              const v = value.toLocaleLowerCase();
+            filter={(value, search, keywords) => {
               const s = search.toLocaleLowerCase();
-              if (v.includes(s)) return 1;
-              return 0;
+              const haystack = [value, ...(keywords ?? [])]
+                .join(" ")
+                .toLocaleLowerCase();
+              return haystack.includes(s) ? 1 : 0;
             }}
           >
             <CommandInput
@@ -184,11 +187,13 @@ export function ComboBoxPro({
                 {/* Select */}
                 {options.map((option) => (
                   <CommandItem
-                    key={option.label}
+                    key={option.value}
                     tabIndex={0}
-                    value={option.label}
+                    // value must be unique (labels can repeat across semesters);
+                    // label/description stay searchable via keywords
+                    value={option.value}
+                    keywords={[option.label, option.description ?? ""]}
                     onSelect={() => {
-                      console.log("onSelect");
                       handleSelect(option);
                     }}
                     onKeyDown={(event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -215,7 +220,12 @@ export function ComboBoxPro({
                         selected === option.value ? "opacity-100" : "opacity-0"
                       )}
                     />
-                    {option.label}
+                    <span className="truncate">{option.label}</span>
+                    {option.description && (
+                      <span className="ml-auto pl-3 shrink-0 text-xs text-muted-foreground">
+                        {option.description}
+                      </span>
+                    )}
                   </CommandItem>
                 ))}
               </CommandGroup>

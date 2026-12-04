@@ -103,10 +103,7 @@ const ModSearchBar = ({
               className="max-h-60 overflow-y-auto absolute top-1 z-10 w-full rounded-md border bg-popover text-popover-foreground shadow-md outline-none animate-in"
             >
               {filteredMods.length > 0 ? (
-                <CommandGroup
-                  heading="Modules"
-                  className="h-full overflow-auto"
-                >
+                <CommandGroup className="h-full overflow-auto">
                   {filteredMods.map((mod) => (
                     <CommandItem
                       key={mod.course_code}
