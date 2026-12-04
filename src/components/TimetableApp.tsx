@@ -189,8 +189,9 @@ export default function TimetableApp() {
     }, 0);
   }, [mods]);
   return (
-    <div className="flex flex-col md:flex-row w-full justify-center items-start md:gap-20">
-      <div className="flex flex-col w-full md:w-1/3 justify-start items-start px-5 md:px-10 ">
+    // same padding on both sides of the page; the gap separates the two columns
+    <div className="flex flex-col md:flex-row w-full justify-center items-start gap-6 md:gap-10 px-5 md:px-10">
+      <div className="flex flex-col w-full md:w-1/3 justify-start items-start">
         <DownloadButton
           mods={mods}
           modIndexesBasic={modIndexesBasic}
