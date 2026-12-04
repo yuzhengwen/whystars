@@ -112,19 +112,24 @@ Everything that needs module details goes through this map:
 `fetchMods(codes)` (at most 30 codes per call; codes missing from the semester
 are skipped, not errors) and `fetchMod(code)`. That covers the module pages
 (`/mods/[slug]`), the planner (`TimetableApp`, including opened cloud
-timetables) and `askAI`.
+timetables, via `GET /api/mods`) and `askAI`.
 
 ## 5. In the browser
 
 There's no client-side data cache. Pages and server actions ask the server,
 which answers from the caches above:
 
-- the planner calls `fetchMods` (a server action) for the modules in the
-  working timetable, and again when modules are added;
+- the planner loads the working timetable's modules from `GET /api/mods?codes=…`
+  (`src/app/api/mods/route.ts`, client helper `src/lib/loadMods.ts`), again
+  whenever the selection changes. It's a route, not the `fetchMods` server
+  action, because a server action's result can be dropped when a navigation
+  happens while it's in flight (this emptied the planner when coming back to
+  `/plan` with a timetable open). Adding one module uses the `fetchMod` action;
 - module pages are rendered on the server.
 
 The browser only stores the user's working timetable in `localStorage`
-(`timetable-store`: modules and indexes, kept per semester). Module colours and
+(`timetable-store`: modules and indexes of one semester; cleared when switching
+semester). Module colours and
 blacklist timings are in memory only. Signed-in users' saved timetables are in
 Postgres.
 

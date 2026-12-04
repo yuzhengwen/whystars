@@ -11,7 +11,8 @@ import {
   ModIndexBasicArraySchema,
 } from "@/types/modtypes";
 import { useTimetableStore } from "@/stores/useTimetableStore";
-import { fetchMod, fetchMods } from "@/actions/getMods";
+import { fetchMod } from "@/actions/getMods";
+import { loadMods } from "@/lib/loadMods";
 import { useSession } from "next-auth/react";
 import UserTimetableSelect from "./UserTimetableSelect";
 import GenerateSchedule from "./GenerateSchedule";
@@ -46,7 +47,13 @@ export default function TimetableApp() {
   useEffect(() => {
     let cancelled = false; // ignore responses from superseded requests
     const codes = modIndexesBasic.map((m) => m.courseCode);
-    fetchMods(codes)
+    if (codes.length === 0) {
+      // e.g. right after switching semester: clear at once, nothing to fetch
+      setMods([]);
+      setFetchedCodes(new Set());
+      return;
+    }
+    loadMods(codes)
       .then((newMods) => {
         if (cancelled) return;
         setMods(newMods);
@@ -67,6 +74,17 @@ export default function TimetableApp() {
     );
   }, [mods, modIndexesBasic, fetchedCodes]);
 
+  // Details of the modules currently in the working timetable, in its order.
+  // `mods` holds the last fetched details and can lag behind (or outlive) the
+  // selection, e.g. right after switching semester, so everything shown is
+  // derived from the selection instead.
+  const selectedMods = useMemo(() => {
+    const byCode = new Map(mods.map((m) => [m.course_code, m]));
+    return modIndexesBasic
+      .map((m) => byCode.get(m.courseCode))
+      .filter((m): m is IMod => m !== undefined);
+  }, [mods, modIndexesBasic]);
+
   // for the input fields to sync with the selected mod indexes
   const selectedIndexes = useMemo(() => {
     if (!modIndexesBasic) return {};
@@ -83,12 +101,30 @@ export default function TimetableApp() {
 
   // set initial timetable (if any)
   const initialTimetable = useInitialTimetable();
+  // id of the timetable from the URL that was last handled; reset when the URL
+  // has no timetable, so opening the same one again later still loads it
+  const handledInitialId = useRef<number | null>(null);
   useEffect(() => {
-    if (!initialTimetable) return;
+    if (!initialTimetable) {
+      handledInitialId.current = null;
+      return;
+    }
+    // Only load a timetable when it's newly opened. A refresh can hand the same
+    // one back, e.g. while switching semester away from it (the store was just
+    // cleared and the URL still has its id) — loading it then would bring its
+    // modules back into the new semester.
+    if (handledInitialId.current === initialTimetable.id) return;
+    handledInitialId.current = initialTimetable.id;
+    const { currentTimetable: open, semester } = useTimetableStore.getState();
+    if (
+      initialTimetable.semester &&
+      semester &&
+      initialTimetable.semester !== semester
+    )
+      return;
     // Already open (e.g. came back from another page, or the URL was just
     // tidied): the local copy is the newest and is being autosaved, so keep it.
-    if (useTimetableStore.getState().currentTimetable?.id === initialTimetable.id)
-      return;
+    if (open?.id === initialTimetable.id) return;
     setCurrentTimetable(initialTimetable);
     const parsed = ModIndexBasicArraySchema.safeParse(
       initialTimetable.modindexes
@@ -102,15 +138,16 @@ export default function TimetableApp() {
   useEffect(() => {
     if (session.status !== "authenticated") return;
     if (urlTimetableId || initialTimetable || !currentTimetable) return;
+    // Only the address changes: the timetable is already loaded locally, and a
+    // navigation here would re-render the page from the server mid-load.
     const params = new URLSearchParams(window.location.search);
     params.set("timetableId", String(currentTimetable.id));
-    router.replace(`/plan?${params.toString()}`);
+    window.history.replaceState(null, "", `/plan?${params.toString()}`);
   }, [
     session.status,
     urlTimetableId,
     initialTimetable,
     currentTimetable,
-    router,
   ]);
 
   const addModByCode = useCallback(
@@ -141,11 +178,10 @@ export default function TimetableApp() {
     if (!addCode || handledAdd.current === addCode) return;
     if (session.status === "loading") return;
     if (session.status === "authenticated") {
-      // wait until the timetable in the URL is loaded, or until the URL has
-      // been pointed at the already-open one (effect above)
+      // wait until the timetable in the URL is loaded (an already-open one
+      // stays as it is, see the initial-timetable effect)
       if (initialTimetable && currentTimetable?.id !== initialTimetable.id)
         return;
-      if (!initialTimetable && currentTimetable) return;
     }
     handledAdd.current = addCode;
     addModByCode(addCode)
@@ -174,7 +210,7 @@ export default function TimetableApp() {
     grid: timetableGrid,
     earliestStartTime,
     latestEndTime,
-  } = useTimetableGrid(mods, modIndexesBasic);
+  } = useTimetableGrid(selectedMods, modIndexesBasic);
   useEffect(() => {
     async function checkValidity() {
       console.log("Timetable grid updated", timetableGrid);
@@ -186,10 +222,6 @@ export default function TimetableApp() {
   }, [timetableGrid]);
 
   // exams of the selected modules must not overlap either (independent of index)
-  const selectedMods = useMemo(() => {
-    const selected = new Set(modIndexesBasic.map((m) => m.courseCode));
-    return mods.filter((m) => selected.has(m.course_code));
-  }, [mods, modIndexesBasic]);
   const examClashes = useMemo(() => findExamClashes(selectedMods), [selectedMods]);
   const examClashCodes = useMemo(
     () => new Set(examClashes.flatMap((c) => [c.a.course_code, c.b.course_code])),
@@ -198,22 +230,22 @@ export default function TimetableApp() {
 
   // calculate total aus
   const aus: number = useMemo(() => {
-    return mods.reduce((total, mod) => {
+    return selectedMods.reduce((total, mod) => {
       return total + mod.academic_units;
     }, 0);
-  }, [mods]);
+  }, [selectedMods]);
   return (
     // same padding on both sides of the page; the gap separates the two columns
     <div className="flex flex-col md:flex-row w-full justify-center items-start gap-6 md:gap-10 px-5 md:px-10">
       <div className="flex flex-col w-full md:w-1/3 justify-start items-start">
         <DownloadButton
-          mods={mods}
+          mods={selectedMods}
           modIndexesBasic={modIndexesBasic}
           modColors={modColors}
           title={currentTimetable?.name ?? "My Timetable"}
         />
         {session.status === "authenticated" && <UserTimetableSelect />}
-        <GenerateSchedule mods={mods} />
+        <GenerateSchedule mods={selectedMods} />
         {/* <AiButton /> */}
         <ModSearchBar
           selectedStrings={selectedStrings}
@@ -275,7 +307,7 @@ export default function TimetableApp() {
             </button>
           </div>
         ))}
-        {mods.map((mod: IMod) => (
+        {selectedMods.map((mod: IMod) => (
           <ModListItem
             key={mod.course_code}
             mod={mod}
@@ -293,7 +325,7 @@ export default function TimetableApp() {
         <ExamList mods={selectedMods} clashingCodes={examClashCodes} />
       </div>
       <TimetableDiv
-        mods={mods}
+        mods={selectedMods}
         modIndexesBasic={modIndexesBasic}
         modColors={modColors}
       />

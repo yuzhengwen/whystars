@@ -180,11 +180,11 @@ timetables lost their courses. Older semesters are still in R2.
   selected semester. The in-memory full-data cache is now keyed per semester.
 - `src/components/navbar/SemesterSwitcher.tsx` (new) + `NavBar.tsx` — dropdown
   in the header. The header still renders if semesters can't be loaded.
-- `src/stores/useTimetableStore.ts` — the local working timetable is kept **per
-  semester** (`semester`, `bySemester`, `switchSemester`). Switching stashes the
-  current list and restores the other semester's. Existing local data is
-  adopted as the current semester's on first load. Switching also clears the
-  open cloud timetable so "Save" can't write one semester's mods into another.
+- `src/stores/useTimetableStore.ts` — the local working timetable belongs to
+  one semester (`semester`, `switchSemester`). **Switching semester clears it**
+  and closes any open timetable, so the planner shows "Select or Create
+  Timetable". (An earlier version kept a list per semester; replaced, see §16.)
+  Existing local data is adopted as the current semester's on first load.
 - `/mods` shows the selected semester instead of the hardcoded "AY2025/26";
   `/mods/[slug]` dropped `generateStaticParams` (it hardcoded `2025_2` and
   would bake one semester into static pages).
@@ -436,3 +436,24 @@ the module data.
   makes the timetable "Contains Clashes", is listed ("Exam clash: A & B …"),
   and shows both exams in red in the Exams list. Schedule generation refuses up front
   when the selected modules' exams clash, since no choice of index can fix it.
+
+## 16. Switching semester clears the working timetable
+
+- Changing semester (header switcher, or opening a timetable from another
+  semester) empties the working timetable and closes the open timetable; the
+  planner lands on "Select or Create Timetable".
+- Before switching, `useUnsavedTimetableCheck` checks whether anything would be
+  lost: no timetable open (an open one autosaves), the working timetable has
+  modules, and no saved timetable of its semester has exactly those indexes.
+  - Signed in: `SaveCurrentTimetableDialog` asks "Do you want to save current
+    timetable?". Yes → name → saved under the **current** semester, then
+    switch. No → switch. Closing the dialog cancels.
+  - Signed out: "Clear current timetable?" with Cancel / Continue.
+- Used by the header `SemesterSwitcher`, `PendingTimetableGate` (a
+  `?timetableId` link to another semester) and, as before, the timetable
+  dropdown.
+- If the server's semester changes without the user choosing it (e.g. a new
+  semester is published and the user never picked one, or cookies were
+  cleared) while the working timetable has modules, the switcher sets the
+  cookie back to the working timetable's semester instead of silently clearing
+  it.
