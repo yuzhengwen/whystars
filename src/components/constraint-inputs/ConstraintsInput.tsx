@@ -16,40 +16,48 @@ export type DayConfig = {
   endTime: string;
   avoidDay: boolean;
 };
+/** Adds an empty blacklist timing row (shown by ConstraintsInput). */
+export const AddBlacklistButton = () => {
+  const addDayConfig = useConstraintsStore((s) => s.addDayConfig);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          className="w-fit"
+          variant={"outline"}
+          onClick={() => {
+            addDayConfig({
+              day: "",
+              startTime: "",
+              endTime: "",
+              avoidDay: false,
+            });
+          }}
+        >
+          Add Blacklist Timing
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        <p>Timetables generated will not have lessons in these timings</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+};
+
+/** The list of blacklist timings. */
 const ConstraintsInput = () => {
-  const { dayConfigs, addDayConfig, removeDayConfig } = useConstraintsStore();
+  const { dayConfigs, removeDayConfig } = useConstraintsStore();
+  if (dayConfigs.length === 0) return null;
   return (
     <div className="flex flex-col gap-4 mt-4">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            className="w-fit"
-            variant={"outline"}
-            onClick={() => {
-              addDayConfig({
-                day: "",
-                startTime: "",
-                endTime: "",
-                avoidDay: false,
-              });
-            }}
-          >
-            Add Blacklist Timing
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          <p>
-            Timetables generated will not have lessons in these timings
-          </p>
-        </TooltipContent>
-      </Tooltip>
       {dayConfigs.map((config, index) => (
         <div key={index} className="flex flex-row gap-2 mb-4">
           <DayConfigInput key={index} index={index} />
           <Button
             type="button"
             variant="ghost"
+            aria-label="Remove blacklist timing"
             onClick={() => {
               removeDayConfig(index);
             }}

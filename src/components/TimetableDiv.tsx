@@ -8,16 +8,20 @@ import {
   ModLesson,
 } from "@/types/modtypes";
 import LessonBlock from "./LessonBlock";
+import { mergeWeekVariants } from "@/lib/lessonVenues";
 import { createTimeGrid, mapLessonColumns } from "@/lib/timetableUtils";
 import { useTimetableStore } from "@/stores/useTimetableStore";
 import { IMod } from "@/lib/models/modModel";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "@/styles/animations.css";
 import { useShallow } from "zustand/shallow";
 import { useInteractivityStore } from "@/stores/useInteractivityStore";
 import { useTimetableGrid } from "@/hooks/useTimetableGrid";
 
-const timeSlotHeight = 3; // 3rem
+/** Height of one 30-minute row in rem, unless a lesson's text needs more. */
+const minTimeSlotHeight = 3;
+/** Gap left under each lesson block, in rem. */
+const blockGap = 0.8;
 
 export default function TimetableDiv({
   mods,
@@ -85,7 +89,8 @@ export default function TimetableDiv({
     const result = createTimeGrid();
     modIndexes.forEach((mod) => {
       if (!mod.lessons?.length) return;
-      mod.lessons.forEach((lesson) => {
+      // one block per class even when NTU lists it per venue/week
+      mergeWeekVariants(mod.lessons).forEach((lesson) => {
         if (
           // dont show lectures of expanded mods
           // this is to prevent showing the same lecture multiple times when expanded
@@ -172,9 +177,40 @@ export default function TimetableDiv({
         (time) => time >= earliestStartTime && time <= latestEndTime
       );
 
+  // Rows grow until the text of every lesson block fits: measure each block's
+  // content and raise the 30-minute row height to what the tallest needs.
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [timeSlotHeight, setTimeSlotHeight] = useState(minTimeSlotHeight);
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      let needed = minTimeSlotHeight;
+      container.querySelectorAll<HTMLElement>("[data-lesson-block]").forEach((block) => {
+        const content = block.querySelector<HTMLElement>("[data-lesson-content]");
+        const rowSpan = Number(block.dataset.rowspan) || 1;
+        if (!content) return;
+        const style = getComputedStyle(block);
+        const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+        const contentRem = (content.offsetHeight + padding) / rem;
+        needed = Math.max(needed, (contentRem + blockGap) / rowSpan);
+      });
+      // round up to a quarter rem so tiny measurement changes don't re-layout
+      const next = Math.ceil(needed * 4) / 4;
+      setTimeSlotHeight((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    // text wraps differently when the columns change width
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [columns]);
+
   // not sure why overflow-y-hidden works without cutting off anything but ok
   return (
     <div
+      ref={containerRef}
       className="flex w-full overflow-x-auto overflow-y-hidden border-5 border-gray-200 dark:border-gray-800 rounded-lg"
       id="timetable-app"
     >
@@ -185,7 +221,8 @@ export default function TimetableDiv({
         {filteredTimes.map((time) => (
           <div
             key={time}
-            className="h-[3rem] border-b border-gray-400 first:border-t"
+            className="border-b border-gray-400 first:border-t"
+            style={{ height: `${timeSlotHeight}rem` }}
           >
             {time}
           </div>
@@ -204,9 +241,11 @@ export default function TimetableDiv({
               <div
                 className="absolute top-18 left-0 right-0 bottom-0 z-0"
                 style={{
-                  backgroundImage:
-                    "linear-gradient(to bottom, var(--secondary) 6rem, var(--background) 0)",
-                  backgroundSize: "100% 12rem", // Two time slots (2 * 6rem)
+                  // alternate shading every hour (two 30-minute rows)
+                  backgroundImage: `linear-gradient(to bottom, var(--secondary) ${
+                    2 * timeSlotHeight
+                  }rem, var(--background) 0)`,
+                  backgroundSize: `100% ${4 * timeSlotHeight}rem`,
                   backgroundRepeat: "repeat-y",
                 }}
               />
@@ -231,7 +270,7 @@ export default function TimetableDiv({
                           parseLessonTiming(lesson).timeRange;
                         let yOffset = times.indexOf(startTime);
                         if (lessonIndex > 0) {
-                          yOffset += 0.8 / timeSlotHeight; // offset the slightly smaller lesson blocks
+                          yOffset += blockGap / timeSlotHeight; // offset the slightly smaller lesson blocks
                           const prevLesson = column[lessonIndex - 1];
                           const { endTime } =
                             parseLessonTiming(prevLesson).timeRange;
@@ -249,7 +288,7 @@ export default function TimetableDiv({
                             key={lesson.courseName + lesson.index + lessonIndex}
                             lesson={lesson}
                             top={yOffset * timeSlotHeight}
-                            height={lesson.rowSpan * timeSlotHeight - 0.8} // slightly smaller height
+                            height={lesson.rowSpan * timeSlotHeight - blockGap} // slightly smaller height
                             // hover effect only when no mods actively selected
                             hovered={
                               !selectedMod && hoveredMod === lesson.courseCode

@@ -36,7 +36,7 @@ const LessonBlock = ({
         selected.index !== lesson.index
           ? "opacity-50"
           : ""
-      } text-white rounded-md text-center p-1 hover:opacity-80 hover:cursor-pointer transition-all duration-200 z-50`}
+      } text-white rounded-md text-center p-1 leading-tight overflow-hidden hover:opacity-80 hover:cursor-pointer transition-all duration-200 z-50`}
       style={
         {
           "--pulse-color": `${color}99`,
@@ -47,6 +47,8 @@ const LessonBlock = ({
           animation: hovered ? "pulse 0.8s infinite" : "none",
         } as React.CSSProperties
       }
+      data-lesson-block
+      data-rowspan={lesson.rowSpan}
       onMouseEnter={() => setHoveredMod(lesson.courseCode)}
       onMouseLeave={() => setHoveredMod("")}
       onClick={() => {
@@ -54,6 +56,8 @@ const LessonBlock = ({
         onClick(lesson);
       }}
     >
+      {/* measured by TimetableDiv to grow the rows until all text fits */}
+      <div data-lesson-content>
       <div className="font-semibold text-xs">
         {lesson.courseCode}
         {lesson.index && lesson.index !== "0" && `(${lesson.index})`}
@@ -61,11 +65,22 @@ const LessonBlock = ({
       <div className="text-xs">
         {lesson.lesson_type} {lesson.group && `(${lesson.group})`}
       </div>
-      <div className="text-xs">
-        {lesson.venue && lesson.venue !== "TBA" && lesson.venue}
-      </div>
-      <div className="text-xs">
-        {lesson.remark && lesson.remark !== "TBA" && ` - ${lesson.remark}`}
+      {lesson.venueLines ? (
+        lesson.venueLines.map((line) => (
+          <div key={line} className="text-xs">
+            {line}
+          </div>
+        ))
+      ) : (
+        <>
+          <div className="text-xs">
+            {lesson.venue && lesson.venue !== "TBA" && lesson.venue}
+          </div>
+          <div className="text-xs">
+            {lesson.remark && lesson.remark !== "TBA" && ` - ${lesson.remark}`}
+          </div>
+        </>
+      )}
       </div>
     </div>
   );

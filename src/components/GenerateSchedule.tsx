@@ -6,7 +6,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Button } from "./ui/button";
 import { ModIndexBasic } from "@/types/modtypes";
 import { Spinner } from "./ui/spinner";
-import ConstraintsInput from "./constraint-inputs/ConstraintsInput";
+import ConstraintsInput, {
+  AddBlacklistButton,
+} from "./constraint-inputs/ConstraintsInput";
 import { useConstraintsStore } from "@/stores/useConstraintsStore";
 
 type Props = {
@@ -76,10 +78,9 @@ const GenerateSchedule = ({ mods }: Props) => {
           handleGenerateSchedule();
         }}
       >
-        <div className="flex gap-2">
-          <Button type="submit" className="">
-            Generate Schedules
-          </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit">Generate Schedules</Button>
+          <AddBlacklistButton />
           {loading && <Spinner />}
         </div>
         <ConstraintsInput />

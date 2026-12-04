@@ -33,6 +33,8 @@ export type ModIndex = ModIndexBasic & {
 export type ModLesson = ModIndexBasic &
   ILesson & {
     rowSpan: number;
+    /** venue + remark of each listed row merged into this block (see lessonVenues) */
+    venueLines?: string[];
   };
 
 // helper functions to convert between the types

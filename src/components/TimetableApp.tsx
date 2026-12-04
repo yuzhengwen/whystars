@@ -191,7 +191,12 @@ export default function TimetableApp() {
   return (
     <div className="flex flex-col md:flex-row w-full justify-center items-start md:gap-20">
       <div className="flex flex-col w-full md:w-1/3 justify-start items-start px-5 md:px-10 ">
-        <DownloadButton />
+        <DownloadButton
+          mods={mods}
+          modIndexesBasic={modIndexesBasic}
+          modColors={modColors}
+          title={currentTimetable?.name ?? "My Timetable"}
+        />
         {session.status === "authenticated" && <UserTimetableSelect />}
         <GenerateSchedule mods={mods} />
         {/* <AiButton /> */}
@@ -199,9 +204,7 @@ export default function TimetableApp() {
           selectedStrings={selectedStrings}
           onSelect={handleAddMod}
         />
-        No. of Modules: {modIndexesBasic.length} <br />
-        Total AUs: {aus}
-        <br />
+        <span>Modules Count: {modIndexesBasic.length} <span className="ml-5 text-gray-500">{aus} AU{aus>1?"s":""}</span></span><br />
         Earliest Start Time: {earliestStartTime} <br />
         Latest End Time: {latestEndTime} <br />
         <div>

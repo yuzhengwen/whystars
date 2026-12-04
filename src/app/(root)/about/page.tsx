@@ -53,7 +53,7 @@ export default async function Home() {
         <li>Database: Neon, Prisma ORM</li>
         <li>Auth: Auth.js</li>
         <li>Deployment: Vercel</li>
-        <li>Other Notable Libraries: Zustand, zod, html2canvas-pro, jspdf</li>
+        <li>Other Notable Libraries: Zustand, zod, jspdf</li>
       </ul>
     </div>
   );
