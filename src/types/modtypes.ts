@@ -71,3 +71,14 @@ export function createModIndexWithString(mod: IMod, index: string) {
   }
   return createModIndex(mod, foundIndex);
 }
+
+/** Comparison key for a list of mod indexes (ignores names and key order). */
+export function fingerprintModIndexes(list: ModIndexBasic[]): string {
+  return JSON.stringify(list.map((m) => [m.courseCode, m.index]));
+}
+
+/** Fingerprint of a timetable's stored `modindexes` JSON ("" if malformed). */
+export function fingerprintStoredModIndexes(json: unknown): string {
+  const parsed = ModIndexBasicArraySchema.safeParse(json);
+  return parsed.success ? fingerprintModIndexes(parsed.data) : "";
+}

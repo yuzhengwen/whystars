@@ -12,3 +12,7 @@ export const useInitialTimetable = () => useContext(InitialTimetableContext);
 export const ModListContext = createContext<ModInfoBasic[]>([]);
 export const useModList = () => useContext(ModListContext);
 
+
+/** Semester the server rendered this page with, e.g. "2026_2". */
+export const SemesterContext = createContext<string | null>(null);
+export const useCurrentSemester = () => useContext(SemesterContext);

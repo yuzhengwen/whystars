@@ -1,0 +1,362 @@
+# Audit fixes — December 2026
+
+Changes made after a full audit of the codebase. Grouped by problem, each with
+the cause, the fix, and the files touched. Remaining audit findings that were
+**not** fixed are tracked in [known-issues.md](./known-issues.md).
+
+Verification: `tsc --noEmit` passes, `next lint` is clean (one pre-existing
+warning in `ui/colourful-text.tsx`), and the dev server was smoke-tested with
+`curl` on `/`, `/plan`, `/mods`, `/mytimetables`, `/mods/[slug]` and the
+`/api/timetables` routes. Signed-in flows (save / open / delete a timetable)
+need to be checked manually in a browser.
+
+---
+
+## 1. `session.user.id` was always `undefined` (data leak + broken saving)
+
+**Cause.** `auth.ts` uses the JWT session strategy with no callbacks. By
+default Auth.js only puts `name`, `email` and `image` on the session, so
+`session.user.id` was `undefined`. Prisma treats `where: { userId: undefined }`
+as *no filter*, so:
+
+- `/mytimetables` queried **every user's** timetables, and its delete button
+  could delete any timetable by id;
+- `addTimetable` failed (`userId` is required), so saving didn't work;
+- `/plan` never loaded saved timetables (it checks `session.user.id`).
+
+**Fix.**
+
+- `src/auth.ts` — added a `session` callback that copies `token.sub` (the
+  adapter's `User.id`) to `session.user.id`.
+- `src/auth.ts` — new `getUserId()` helper that returns the id or `null`,
+  never `undefined`. All user-scoped queries go through it.
+- `src/actions/timetable.ts` — every action calls `requireUserId()` and throws
+  if there is no user.
+- `src/app/(root)/mytimetables/page.tsx` — only queries when a user id exists;
+  removed leftover `console.time` calls.
+- `src/app/api/timetables/route.ts`, `src/app/api/timetables/[id]/route.ts` —
+  use `getUserId()`; `[id]` now returns `400` for a non-numeric id and `404`
+  when nothing is found (previously a Prisma error / `null`).
+- `deleteTimetable` now uses `deleteMany({ where: { id, userId } })`, so it
+  can only ever remove the caller's own rows.
+
+> Existing logged-in sessions pick up the id on the next session refresh; if
+> not, sign out and back in.
+
+## 2. GitHub login failed with `unexpected "iss" response parameter value`
+
+**Cause.** GitHub now returns an `iss` parameter on the OAuth callback. The
+installed `@auth/core` (0.41.0, via `next-auth@5.0.0-beta.30`) doesn't know
+GitHub's issuer and compares against its placeholder `https://authjs.dev`, so
+every GitHub login ended at `/api/auth/error?error=Configuration`. This affects
+production too, not only local dev.
+
+**Fix.** `src/auth.ts` — configure the provider with its real issuer:
+
+```ts
+GitHub({ issuer: "https://github.com/login/oauth" })
+```
+
+Google (OIDC, issuer already known) is unaffected. Upgrading to a newer
+`next-auth` beta may also fix this; the config change was chosen as the
+smaller, lower-risk fix.
+
+## 3. Schedule generation ran as a public, unbounded server action
+
+**Cause.** `generateSchedules` was a `"use server"` action. Anyone could POST
+arbitrary module data to it, and the backtracking search only capped the number
+of *results* (100), not the work done — a crafted input could pin the server
+CPU. It also logged on every search step, flooding the server logs.
+
+**Fix.**
+
+- Moved `src/actions/scheduler.ts` → `src/lib/scheduler.ts` and removed
+  `"use server"`. It now runs in the browser; the module data it needs is
+  already loaded on the page, so no extra network calls.
+- Added a search budget (`maxSearchSteps = 200_000`). If it's hit with no
+  results, the user is told to lock some indexes or loosen constraints.
+- The recursion is now synchronous (it was an un-awaited `async` function);
+  the function yields once before searching so the loading spinner can paint.
+- Removed per-step `console.log`s from the scheduler and from
+  `TimetableGrid.addIndex` / `removeIndex` (`src/types/TimetableGrid.ts`).
+- `src/components/GenerateSchedule.tsx` — imports from the new location and
+  wraps the call in `try/catch/finally`, so the spinner always clears.
+
+## 4. Exported server actions that shouldn't be public
+
+Every export from a `"use server"` file is a callable HTTP endpoint.
+
+- `src/actions/timetable.ts` — **removed `getAllUsers`**, which returned every
+  user record (including emails) to any signed-in user.
+- `src/lib/gemini.ts` — `askAI` now requires a signed-in user, accepts at most
+  10 course codes matching `^[A-Za-z0-9]{2,10}$`, and no longer logs the full
+  prompt. (No rate limit yet — see known issues.)
+
+## 5. No validation on saved timetables
+
+**Fix.** `src/actions/timetable.ts` validates with zod before writing:
+
+- name: trimmed, 1–100 characters;
+- `modIndexes`: array of at most 30 `{ courseName, courseCode, index }` with
+  capped string lengths;
+- timetable id: positive integer. `getTimetableById` returns `null` for an
+  invalid id instead of throwing a Prisma error.
+
+## 6. Nested `<button>` warning / "Add Blacklist Timing" submitted the form
+
+**Cause.** In `ConstraintsInput`, `TooltipTrigger` renders its own `<button>`
+and was wrapped around the `<Button>`, giving `<button>` inside `<button>`
+(React `validateDOMNesting` error). The button also had no `type`, so inside the
+"Generate Schedules" `<form>` every click also ran schedule generation.
+
+**Fix.**
+
+- `src/components/constraint-inputs/ConstraintsInput.tsx` — `TooltipTrigger
+  asChild`, and `type="button"` on both the add and remove buttons.
+- `src/components/ModListItem.tsx` — same pattern for the lock icon: it is now
+  a real `<button type="button">` used as the trigger via `asChild`, with an
+  `aria-label`.
+
+## 7. Couldn't remove mods that are no longer offered
+
+**Cause.** `fetchMods` used `Promise.all` over `fetchMod`, which throws for a
+course missing from the current semester's data. One outdated course in a saved
+timetable rejected the whole batch, so `mods` never updated: the sidebar only
+renders items (and their remove button) for loaded mods, and `TimetableDiv`
+waited forever for the counts to match (and would `throw` if they matched with
+different courses).
+
+**Fix.**
+
+- `src/actions/getMods.ts` — `fetchMods` skips unknown course codes instead of
+  throwing; capped at 30 codes per call.
+- `src/components/TimetableApp.tsx` — outdated courses are listed struck
+  through, labelled "not offered this semester", with a remove (X) button. Only
+  codes covered by a completed fetch are flagged, so a just-added module
+  doesn't flash as unavailable while it loads.
+- `src/components/TimetableApp.tsx` — the mods fetch ignores stale responses
+  (cancel flag in the effect cleanup), fixing a race where a slow older
+  response could overwrite a newer one.
+- `src/components/TimetableDiv.tsx` — renders whichever mods have details
+  instead of waiting for all of them; no longer throws on a missing mod.
+
+## 8. Module data re-downloaded for every lookup
+
+**Cause.** `module_full_data.json` is ~4.5 MB. Next's data cache refuses items
+over 2 MB (`Failed to set Next.js data cache, items over 2MB can not be
+cached`), so `fetchMod` downloaded and parsed the whole file for **each**
+module, and `fetchMods` did that N times in parallel.
+
+**Fix.** `src/actions/getMods.ts` — the parsed data is held in memory as a
+`Map<course_code, IMod>` per semester for 8 hours (one download per server
+instance). A failed download is not cached. `getSem()` now trims the
+semester string.
+
+## 9. Unknown module page crashed with a server error
+
+**Fix.** `src/app/(root)/mods/[slug]/page.tsx` — uses `fetchMods([slug])` and
+calls `notFound()` when the module doesn't exist, rendering the standard "This
+page could not be found" page (with `noindex`). Note: the HTTP status is still
+200 because `(root)/loading.tsx` starts streaming before `notFound()` runs.
+
+## 10. Semester switcher
+
+**Why.** The scraper moves `latest.txt` to the next semester as soon as NTU
+publishes it, so the site used to jump to the new semester and older saved
+timetables lost their courses. Older semesters are still in R2.
+
+**What.**
+
+- `src/lib/semester.ts` (new) — `getAvailableSemesters()` reads
+  `semesters.json` from the bucket root: an index of **every** semester
+  folder, written by the scraper (see §11). It's a few bytes, cached 8 h via
+  `unstable_cache`; no semester data is downloaded to build the list. If the
+  index is missing it falls back to `latest.txt` alone.
+  `getSelectedSemester()` returns the `semester` cookie if it's in the index,
+  otherwise the newest. `formatSemester("2026_2")` → `AY2026/27 Sem 2`.
+- `src/actions/semester.ts` (new) — `setSemester()` server action; validates
+  against the available list and sets the cookie (1 year).
+- `src/actions/getMods.ts` — `fetchModList` / `fetchMod` / `fetchMods` use the
+  selected semester. The in-memory full-data cache is now keyed per semester.
+- `src/components/navbar/SemesterSwitcher.tsx` (new) + `NavBar.tsx` — dropdown
+  in the header. The header still renders if semesters can't be loaded.
+- `src/stores/useTimetableStore.ts` — the local working timetable is kept **per
+  semester** (`semester`, `bySemester`, `switchSemester`). Switching stashes the
+  current list and restores the other semester's. Existing local data is
+  adopted as the current semester's on first load. Switching also clears the
+  open cloud timetable so "Save" can't write one semester's mods into another.
+- `/mods` shows the selected semester instead of the hardcoded "AY2025/26";
+  `/mods/[slug]` dropped `generateStaticParams` (it hardcoded `2025_2` and
+  would bake one semester into static pages).
+
+Because the choice is a cookie read on the server, `/plan`, `/mods` and
+`/mods/[slug]` always use the same semester. Verified by setting the cookie:
+`/mods?query=SC` gives 7 pages for 2025_2 and 8 for 2026_2, matching R2.
+Invalid cookie values (`../etc`, `2019_1`) fall back to the latest.
+
+Data is only downloaded for the selected semester. With fetch logging on,
+`/mods` fetched only `semesters.json` and `<selected>/module_list.json`; a
+module page with `semester=2025_2` fetched only
+`2025_2/module_full_data.json`.
+
+## 11. Scraper (`vercel-scraper` repo)
+
+Changes in `api/parse.ts` of the sibling repo that produces the data:
+
+- **Auth:** the endpoint now requires `Authorization: Bearer $CRON_SECRET`
+  (what Vercel Cron sends) and refuses to run if `CRON_SECRET` is unset.
+  Removed the log line that printed the R2 endpoint (contains the account id).
+  **Set `CRON_SECRET` in the scraper's Vercel project before deploying**, or
+  the monthly cron will return 500. Manual run:
+  `curl -H "Authorization: Bearer $CRON_SECRET" https://<scraper>/api/parse`.
+- **Ordering:** `latest.txt` is written only after `mods.html`,
+  `module_full_data.json` and `module_list.json` have all uploaded, so it can
+  never point at a semester with missing files.
+- **Semester index:** `lib/semester_config.ts` adds `listSemesters()` (lists
+  the bucket's `YYYY_S/` folders that contain `module_list.json`, newest first)
+  and `saveSemesterIndex()`, which writes `semesters.json`. `api/parse.ts`
+  rebuilds it after every successful upload and returns it in the response.
+  `scripts/update-semester-index.ts` rebuilds it without scraping:
+  `node --env-file=.env scripts/update-semester-index.ts` (Node ≥ 23.6). It was
+  run once to backfill the bucket: `["2026_2","2026_1","2025_2"]`.
+- **Minified JSON:** uploads use `JSON.stringify(x)` without indentation
+  (`module_full_data.json` ~3.4 MB → ~1.75 MB). why-stars' in-memory cache is
+  unchanged. Existing files stay pretty-printed until the next scrape.
+
+## 12. Timetables are tagged to a semester
+
+**Why.** A timetable's indexes only exist in one semester's data. Opening it
+under another semester showed every course as "not offered", and saving could
+write one semester's selection into another's timetable.
+
+**Database.** New nullable column `timetable.semester` (e.g. `"2026_2"`),
+migration `prisma/migrations/20261205000000_add_timetable_semester`
+(`ALTER TABLE "timetable" ADD COLUMN "semester" TEXT`, additive only). Applied
+to `neondb` with `prisma migrate deploy` on 2026-12-05; the table was empty at
+the time. `null` means "saved before semesters were tracked".
+
+**Server** (`src/actions/timetable.ts`)
+
+- `addTimetable` tags the new timetable with the server's selected semester
+  (from the cookie, never a client value).
+- `editTimetable` refuses to save into a timetable tagged with a different
+  semester; an untagged one is tagged with the current semester on first save.
+
+**Opening a timetable from another semester** shows a confirmation dialog
+(`src/components/SemesterSwitchDialog.tsx`): "Switch to AY… Sem …?". Confirm
+switches the whole site (cookie + local working timetable), then opens it;
+cancel leaves everything as it was.
+
+- From the planner's dropdown (`UserTimetableSelect.tsx`): picking one asks
+  first (see §13). Options are matched by id (duplicate names no longer
+  collide), and create/delete clear the spinner and show an alert on failure.
+- From a URL (`/plan?timetableId=…`, bookmarks, My Timetables): `plan/page.tsx`
+  doesn't load a mismatched timetable into the planner (that would overwrite
+  the current semester's working list) and instead renders
+  `PendingTimetableGate.tsx`, which shows the same dialog. Cancel goes to
+  `/plan`.
+- `src/hooks/useSemesterSwitch.ts` (new) holds the switch logic, shared by the
+  header switcher and both dialogs.
+- `src/lib/semesterFormat.ts` (new) — `formatSemester` / `isSemesterKey`,
+  importable from client components (`lib/semester.ts` re-exports them).
+- `SemesterContext` (`context/TimetableContexts.tsx`) passes the server's
+  semester to the planner.
+
+**Picker display.** `ComboBoxPro` options take an optional `description`,
+rendered right-aligned in lighter text; the picker uses it to show every
+timetable's semester. Options are keyed by id; search still matches name and
+semester (cmdk `keywords`).
+
+## 13. Autosave, instant switching, and the unsaved working timetable
+
+Signed-in users no longer save or open timetables manually.
+
+- **Working timetable.** `/plan` without `?timetableId` shows the unsaved
+  working timetable (the local list) and the dropdown reads "Select or Create
+  Timetable". Nothing is created automatically. A hint under the dropdown says
+  it isn't saved when it has modules.
+- **Autosave.** With a cloud timetable open, `src/hooks/useAutosave.ts` saves
+  the working list to it 600 ms after any change (adding/removing mods,
+  changing indexes, browsing generated schedules). It compares against what the
+  server last had, so opening a timetable doesn't trigger a save. Pending saves
+  are flushed before opening another timetable, before a semester switch
+  (`useSemesterSwitch` → `flushAutosave()` via `src/lib/autosave.ts`, so the
+  save lands while its semester is still active), and on `pagehide`. Status
+  under the dropdown: Saving… / Saved / Couldn't save.
+- **Dropdown switches instantly.** Picking a timetable opens it.
+  - If no timetable is open and the working timetable has modules that aren't
+    already saved, `SaveCurrentTimetableDialog.tsx` asks **"Do you want to save
+    current timetable?"**. *No* opens the picked one (replacing the working
+    list). *Yes* turns the dialog into a create form (name, duplicate check,
+    Create); the working timetable is saved under that name, then the picked
+    one opens. "Already saved" = a timetable of this semester has exactly the
+    same indexes (typical after a reload), in which case there's no prompt.
+  - If the picked timetable is from another semester, the semester-switch
+    dialog follows.
+  - Creating from the dropdown saves the current planner contents under the
+    new name and opens it.
+  - The trash button deletes the open timetable (with a confirm); its modules
+    stay in the planner as the unsaved working timetable.
+- **Returning to /plan** (e.g. via the nav link) while a timetable is open in
+  this session puts its id back into the URL rather than dropping to the
+  working timetable. If the timetable in the URL is already the open one, the
+  local (autosaved) state is kept instead of reloading the server copy.
+- **"Add to Timetable" from a module page** now navigates to `/plan?add=CODE`;
+  the planner adds the module once the right timetable is loaded (previously it
+  edited the local list and loading the cloud timetable then overwrote it). The
+  param is removed afterwards. The button is disabled for modules with no
+  indexes (e.g. AB5203), and adding such a module from search shows a message
+  instead of crashing.
+- Removed: the Open/Save buttons and `saveDefaultTimetable`.
+
+**My Timetables** (`UserTimetableListItem.tsx`, part of §12): shows each timetable's
+semester, and "View Timetable" now links to `/plan?timetableId=…` (it used
+`?name=…&id=…`, which `/plan` ignored), so it goes through the same dialog.
+
+---
+
+## Files changed
+
+| File | Change |
+|---|---|
+| `src/auth.ts` | session callback, `getUserId()`, GitHub issuer |
+| `src/actions/timetable.ts` | auth guard, zod validation, removed `getAllUsers` |
+| `src/actions/getMods.ts` | in-memory module cache, tolerant `fetchMods` |
+| `src/actions/scheduler.ts` → `src/lib/scheduler.ts` | client-side, search budget, no logging |
+| `src/lib/gemini.ts` | auth + input checks, no prompt logging |
+| `src/types/TimetableGrid.ts` | removed hot-path logging |
+| `src/app/(root)/mytimetables/page.tsx` | user-scoped query |
+| `src/app/(root)/mods/[slug]/page.tsx` | `notFound()` for unknown modules; no `generateStaticParams` |
+| `src/app/api/timetables/route.ts` | `getUserId()` |
+| `src/app/api/timetables/[id]/route.ts` | `getUserId()`, 400/404 handling |
+| `src/components/GenerateSchedule.tsx` | new import, error handling |
+| `src/components/TimetableApp.tsx` | unavailable-mod list, fetch race fix |
+| `src/components/TimetableDiv.tsx` | no throw / no wait on missing mods |
+| `src/components/ModListItem.tsx` | lock button as proper tooltip trigger |
+| `src/components/constraint-inputs/ConstraintsInput.tsx` | `asChild`, `type="button"` |
+| `src/lib/semester.ts` (new) | available/selected semester, labels |
+| `src/actions/semester.ts` (new) | `setSemester` server action |
+| `src/components/navbar/SemesterSwitcher.tsx` (new) | header dropdown |
+| `src/components/navbar/NavBar.tsx` | renders the switcher |
+| `src/stores/useTimetableStore.ts` | per-semester working timetable |
+| `src/app/(root)/mods/page.tsx` | selected-semester label |
+| `prisma/schema.prisma`, `prisma/migrations/20261205000000_add_timetable_semester/` | `timetable.semester` column |
+| `src/app/(root)/plan/page.tsx` | withhold other-semester timetable, pass semester |
+| `src/components/UserTimetableSelect.tsx` | instant switching, save prompt, autosave status, delete, semester labels |
+| `src/components/ComboBoxPro.tsx` | optional lighter `description`, id-keyed options |
+| `src/hooks/useAutosave.ts` (new) | debounced autosave + status |
+| `src/types/modtypes.ts` | `fingerprintModIndexes`, `fingerprintStoredModIndexes` |
+| `src/lib/autosave.ts` (new) | flush pending autosave from anywhere |
+| `src/components/SaveCurrentTimetableDialog.tsx` (new) | "save current timetable?" + create form |
+| `src/components/TimetableApp.tsx` | keep local state on re-entry, restore open id, `?add=` |
+| `src/components/AddModButton.tsx` | navigate with `?add=`, disabled without indexes |
+| `src/components/SemesterSwitchDialog.tsx` (new) | confirmation dialog |
+| `src/components/PendingTimetableGate.tsx` (new) | dialog for `?timetableId=` from another semester |
+| `src/components/TimetableContextWrapper.tsx` | semester context, gate |
+| `src/components/UserTimetableListItem.tsx` | semester label, fixed link |
+| `src/hooks/useSemesterSwitch.ts` (new) | shared switch logic |
+| `src/lib/semesterFormat.ts` (new) | client-safe semester helpers |
+| `src/context/TimetableContexts.tsx` | `SemesterContext` |
+| `vercel-scraper/api/parse.ts` | cron auth, write `latest.txt` last, minified JSON, rebuild index |
+| `vercel-scraper/lib/semester_config.ts` | `listSemesters`, `saveSemesterIndex` |
+| `vercel-scraper/scripts/update-semester-index.ts` (new) | rebuild `semesters.json` manually |

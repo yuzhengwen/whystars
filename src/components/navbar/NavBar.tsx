@@ -4,9 +4,32 @@ import { ModeToggle } from "../ModeToggle";
 import { navItems } from "@/lib/constants";
 import MobileNav from "../MobileNav";
 import NavBarClient from "./NavBarClient";
+import SemesterSwitcher from "./SemesterSwitcher";
+import {
+  formatSemester,
+  getAvailableSemesters,
+  getSelectedSemester,
+} from "@/lib/semester";
+
+async function loadSemesters() {
+  try {
+    const [available, selected] = await Promise.all([
+      getAvailableSemesters(),
+      getSelectedSemester(),
+    ]);
+    return {
+      selected,
+      semesters: available.map((s) => ({ value: s, label: formatSemester(s) })),
+    };
+  } catch (err) {
+    // the header must still render if the data bucket is unreachable
+    console.error("Failed to load semesters:", err);
+    return null;
+  }
+}
 
 const NavBar = async () => {
-  // This is a server component, so we can use async/await here
+  const semesterData = await loadSemesters();
   return (
     <>
       <header className="justify-between items-center px-4 py-2 bg-secondary text-primary flex">
@@ -22,6 +45,12 @@ const NavBar = async () => {
           ))}
         </nav>
         <div className="flex items-center space-x-4">
+          {semesterData && (
+            <SemesterSwitcher
+              semesters={semesterData.semesters}
+              selected={semesterData.selected}
+            />
+          )}
           <ModeToggle />
           <NavBarClient />
         </div>

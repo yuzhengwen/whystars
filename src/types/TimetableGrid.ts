@@ -31,7 +31,6 @@ export class TimetableGrid {
         this.grid[day][time].push(modLesson);
       });
     });
-    console.log(`Added index ${modIndex.index}`);
   }
   removeIndex = (modIndex: ModIndex) => {
     this.modIndexes = this.modIndexes.filter(
@@ -47,7 +46,6 @@ export class TimetableGrid {
         );
       });
     });
-    console.log(`Removed index ${modIndex.index}`);
   };
   /**
    * @description: Method: Gets all the time slots needed by new index, check against existing grid for clashes

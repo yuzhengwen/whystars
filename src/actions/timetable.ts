@@ -1,121 +1,129 @@
 "use server";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/auth";
+import { getUserId } from "@/auth";
 import { ModIndexBasic } from "@/types/modtypes";
 import { Prisma, timetable } from "@prisma/client";
+import { z } from "zod";
+import { getSelectedSemester } from "@/lib/semester";
 
-export async function getAllUsers() {
-  const session = await auth();
-  if (!session) {
+const MAX_MODS_PER_TIMETABLE = 30;
+
+const TimetableNameSchema = z.string().trim().min(1).max(100);
+const TimetableIdSchema = z.number().int().positive();
+const ModIndexesSchema = z
+  .array(
+    z.object({
+      courseName: z.string().max(200),
+      courseCode: z.string().max(20),
+      index: z.string().max(20),
+    })
+  )
+  .max(MAX_MODS_PER_TIMETABLE);
+
+async function requireUserId(): Promise<string> {
+  const userId = await getUserId();
+  if (!userId) {
     throw new Error("User not authenticated");
   }
-  const users = await prisma.user.findMany();
-  return users;
+  return userId;
 }
 
 export async function addTimetable(
   timetableName: string,
   modIndexes: ModIndexBasic[]
 ): Promise<timetable> {
-  const session = await auth();
-  if (!session) {
-    throw new Error("User not authenticated");
-  }
-  const userId = session?.user?.id as string;
+  const userId = await requireUserId();
+  const name = TimetableNameSchema.parse(timetableName);
+  const data = ModIndexesSchema.parse(modIndexes);
+  // tag with the semester the server is serving, never a client-supplied value
+  const semester = await getSelectedSemester();
   try {
-    // Create a new timetable entry in the database
-    const created = await prisma.timetable.create({
+    return await prisma.timetable.create({
       data: {
-        name: timetableName,
-        modindexes: modIndexes as unknown as Prisma.InputJsonArray, // somehow it works
-        userId: userId,
+        name,
+        modindexes: data as Prisma.InputJsonArray,
+        userId,
+        semester,
       },
     });
-    return created;
   } catch (error) {
     console.error("Error adding timetable:", error);
     throw new Error("Error adding timetable");
   }
 }
+
 export async function deleteTimetable(timetableId: number) {
-  const session = await auth();
-  if (!session || !session.user) {
-    throw new Error("User not authenticated");
-  }
-  const userId = session?.user?.id as string;
-  try {
-    // Delete the timetable entry from the database
-    await prisma.timetable.delete({
-      where: {
-        id: timetableId,
-        userId: userId,
-      },
-    });
-  } catch (error) {
-    console.error("Error deleting timetable:", error);
-    throw new Error("Error deleting timetable");
+  const userId = await requireUserId();
+  const id = TimetableIdSchema.parse(timetableId);
+  // deleteMany so a timetable that isn't the user's is a no-op rather than a throw
+  const { count } = await prisma.timetable.deleteMany({
+    where: { id, userId },
+  });
+  if (count === 0) {
+    throw new Error("Timetable not found");
   }
 }
+
 export async function editTimetable(
   timetableId: number,
   modIndexes: ModIndexBasic[]
-) {
-  const session = await auth();
-  if (!session || !session.user) {
-    throw new Error("User not authenticated");
+): Promise<timetable> {
+  const userId = await requireUserId();
+  const id = TimetableIdSchema.parse(timetableId);
+  const data = ModIndexesSchema.parse(modIndexes);
+  const semester = await getSelectedSemester();
+
+  const existing = await prisma.timetable.findFirst({
+    where: { id, userId },
+    select: { semester: true },
+  });
+  if (!existing) {
+    throw new Error("Timetable not found");
   }
-  const userId = session?.user?.id as string;
+  // Mods are only valid for the semester they were picked in. Refuse to write
+  // another semester's selection into a tagged timetable.
+  if (existing.semester && existing.semester !== semester) {
+    throw new Error(
+      "This timetable belongs to a different semester. Switch to that semester to edit it."
+    );
+  }
   try {
-    // Update the timetable entry in the database
-    const updated =await prisma.timetable.update({
-      where: {
-        id: timetableId,
-        userId: userId,
-      },
+    return await prisma.timetable.update({
+      where: { id, userId },
       data: {
-        modindexes: modIndexes as unknown as Prisma.InputJsonArray, // somehow it works
+        modindexes: data as Prisma.InputJsonArray,
+        // timetables saved before semesters were tracked get tagged on first save
+        semester,
       },
     });
-    return updated;
   } catch (error) {
     console.error("Error editing timetable:", error);
     throw new Error("Error editing timetable");
   }
 }
+
 export async function getUserTimetables(): Promise<timetable[]> {
-  const session = await auth();
-  if (!session || !session.user) {
-    throw new Error("User not authenticated");
-  }
-  const userId = session?.user?.id as string;
+  const userId = await requireUserId();
   try {
-    const timetables = await prisma.timetable.findMany({
-      where: {
-        userId: userId,
-      },
+    return await prisma.timetable.findMany({
+      where: { userId },
     });
-    return timetables;
   } catch (error) {
     console.error("Error fetching user timetables:", error);
     throw new Error("Error fetching user timetables");
   }
 }
+
 export async function getTimetableById(
   timetableId: string
 ): Promise<timetable | null> {
-  const session = await auth();
-  if (!session) {
-    throw new Error("User not authenticated");
-  }
-  const userId = session?.user?.id as string;
+  const userId = await requireUserId();
+  const parsed = TimetableIdSchema.safeParse(Number(timetableId));
+  if (!parsed.success) return null;
   try {
-    const timetable = await prisma.timetable.findUnique({
-      where: {
-        id: parseInt(timetableId),
-        userId: userId,
-      },
+    return await prisma.timetable.findFirst({
+      where: { id: parsed.data, userId },
     });
-    return timetable;
   } catch (error) {
     console.error("Error fetching timetable by ID:", error);
     throw new Error("Error fetching timetable by ID");

@@ -65,16 +65,17 @@ export default function TimetableDiv({
   // if there is an actual change in mods/indexes selected, must also update the global state (TimetableStore)
   const [modIndexes, setModIndexes] = useState<ModIndex[]>([]);
   useEffect(() => {
-    // if number is different, means one hasn't updated yet, wait
-    if (mods.length !== modIndexesBasic.length) return;
-    // modIndexesBasic is the global source of truth
-    const newIndexes = modIndexesBasic.map((modIndex) => {
+    // modIndexesBasic is the global source of truth. Courses without details
+    // (still loading, or no longer offered this semester) are skipped.
+    const newIndexes: ModIndex[] = [];
+    for (const modIndex of modIndexesBasic) {
       const detailedMod = mods.find(
         (m) => m.course_code === modIndex.courseCode
       );
-      if (!detailedMod) throw new Error(`${modIndex.courseCode} not found`);
-      return createModIndexWithString(detailedMod, modIndex.index);
-    });
+      if (detailedMod) {
+        newIndexes.push(createModIndexWithString(detailedMod, modIndex.index));
+      }
+    }
     setModIndexes(newIndexes);
   }, [mods, modIndexesBasic]);
 

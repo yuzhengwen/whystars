@@ -21,8 +21,9 @@ const ConstraintsInput = () => {
   return (
     <div className="flex flex-col gap-4 mt-4">
       <Tooltip>
-        <TooltipTrigger>
+        <TooltipTrigger asChild>
           <Button
+            type="button"
             className="w-fit"
             variant={"outline"}
             onClick={() => {
@@ -47,6 +48,7 @@ const ConstraintsInput = () => {
         <div key={index} className="flex flex-row gap-2 mb-4">
           <DayConfigInput key={index} index={index} />
           <Button
+            type="button"
             variant="ghost"
             onClick={() => {
               removeDayConfig(index);

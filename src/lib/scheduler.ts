@@ -1,6 +1,6 @@
-"use server";
-
-import { DayConfig } from "@/components/constraint-inputs/ConstraintsInput";
+// Runs in the browser. This was previously a server action, which let anyone
+// POST arbitrary module data and trigger an unbounded search on the server.
+import type { DayConfig } from "@/components/constraint-inputs/ConstraintsInput";
 import { parseLessonTiming } from "@/lib/dates";
 import { TimeRange } from "@/lib/daytime";
 import { IIndex, ILesson, IMod } from "@/lib/models/modModel";
@@ -14,6 +14,8 @@ import {
 import { TimetableGrid } from "@/types/TimetableGrid";
 
 const maxSchedules = 100;
+// Upper bound on index placements tried, so a pathological input can't freeze the tab.
+const maxSearchSteps = 200_000;
 export const generateSchedules = async (
   selectedMods: IMod[],
   dayConfigs?: DayConfig[],
@@ -53,20 +55,17 @@ export const generateSchedules = async (
   }
 
   const allSchedules: ModIndexBasic[][] = [];
+  let steps = 0;
+  let searchTruncated = false;
 
   // find all possible combinations of mods by backtracking
-  const recursiveGenerate = async (
-    i: number,
-    currentTimetable: TimetableGrid
-  ) => {
+  const recursiveGenerate = (i: number, currentTimetable: TimetableGrid) => {
     // base cases
-    if (allSchedules.length >= maxSchedules) {
+    if (allSchedules.length >= maxSchedules || searchTruncated) {
       return;
     }
     if (i === filteredMods.length) {
       // all mods have been added to the schedule
-      console.log("All mods added to schedule");
-      console.log("------------------------------");
       allSchedules.push(
         currentTimetable.modIndexes.map((m) => modIndexToSimple(m))
       );
@@ -74,18 +73,20 @@ export const generateSchedules = async (
     }
 
     const currentMod = filteredMods[i];
-    console.log(`Trying to add ${currentMod.course_code}`);
-    currentMod.indexes.forEach((index) => {
+    for (const index of currentMod.indexes) {
+      if (allSchedules.length >= maxSchedules) return;
+      if (++steps > maxSearchSteps) {
+        searchTruncated = true;
+        return;
+      }
       // check if this index can be added to the current schedule
-        const modIndex = createModIndex(currentMod, index);
+      const modIndex = createModIndex(currentMod, index);
       if (currentTimetable.canAddToSchedule(modIndex)) {
         currentTimetable.addIndex(modIndex);
         recursiveGenerate(i + 1, currentTimetable);
         currentTimetable.removeIndex(modIndex); // backtrack
-      } else {
-        console.log(`Index ${index.index} cannot be added to schedule`);
       }
-    });
+    }
   };
 
   const timetableGrid = new TimetableGrid();
@@ -111,11 +112,17 @@ export const generateSchedules = async (
     (mod) =>
       !lockedList?.some((lockedMod) => lockedMod.courseCode === mod.course_code)
   );
-  // call recursive function
-  await recursiveGenerate(0, timetableGrid);
+  // yield once so the caller's loading state can paint before the synchronous search
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  recursiveGenerate(0, timetableGrid);
 
   if (allSchedules.length === 0)
-    return { generatedSchedules: [], error: "No schedules could be generated" };
+    return {
+      generatedSchedules: [],
+      error: searchTruncated
+        ? "Search was too large and stopped early. Try locking some indexes or removing constraints."
+        : "No schedules could be generated",
+    };
   return { generatedSchedules: allSchedules, error: "" };
 };
 

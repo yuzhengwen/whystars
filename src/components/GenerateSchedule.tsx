@@ -1,5 +1,5 @@
 "use client";
-import { generateSchedules } from "@/actions/scheduler";
+import { generateSchedules } from "@/lib/scheduler";
 import { IMod } from "@/lib/models/modModel";
 import { useTimetableStore } from "@/stores/useTimetableStore";
 import React, { useCallback, useEffect, useState } from "react";
@@ -39,18 +39,25 @@ const GenerateSchedule = ({ mods }: Props) => {
   );
   const handleGenerateSchedule = async () => {
     setLoading(true);
-    const { generatedSchedules, error } = await generateSchedules(
-      mods,
-      dayConfigs,
-      modIndexesBasic.filter((mod) => lockedList.includes(mod.courseCode))
-    );
-    setLoading(false);
-    if (!generatedSchedules || generatedSchedules.length === 0) {
-      setSchedules([]); //clear out schedules
-      alert(error);
-      return;
+    try {
+      const { generatedSchedules, error } = await generateSchedules(
+        mods,
+        dayConfigs,
+        modIndexesBasic.filter((mod) => lockedList.includes(mod.courseCode))
+      );
+      if (!generatedSchedules || generatedSchedules.length === 0) {
+        setSchedules([]); //clear out schedules
+        alert(error);
+        return;
+      }
+      setSchedules(generatedSchedules);
+    } catch (err) {
+      console.error("Schedule generation failed:", err);
+      setSchedules([]);
+      alert("Something went wrong while generating schedules.");
+    } finally {
+      setLoading(false);
     }
-    setSchedules(generatedSchedules);
   };
   useEffect(() => {
     if (schedules.length > 0) {
