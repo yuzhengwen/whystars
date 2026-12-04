@@ -457,3 +457,17 @@ the module data.
   cleared) while the working timetable has modules, the switcher sets the
   cookie back to the working timetable's semester instead of silently clearing
   it.
+
+## 17. Calendar (iCal) export
+
+- Download → "Calendar (iCal)" saves `{timetable}-{semester}.ics`
+  (`src/lib/exportIcal.ts`).
+- Each class starts in the current week (next week's on a weekend) and
+  **repeats weekly with no end date** (`RRULE:FREQ=WEEKLY`). No semester dates
+  or teaching-week rules: the user ends or edits the series in their calendar
+  app.
+- One event per class (rows that only differ by venue/weeks are merged, as on
+  screen). Title "SC2008 LEC/STUDIO"; location lists all its venues
+  ("LT2A / ONLINE"); notes hold the module name, index, group and NTU's
+  venue/week lines as-is. Times are Asia/Singapore.
+- Classes with no day/time are left out; exams aren't included.
