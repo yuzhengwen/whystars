@@ -20,6 +20,9 @@ import DownloadButton from "./DownloadButton";
 import { useModColorStore } from "@/stores/useModColorStore";
 import { useTimetableGrid } from "@/hooks/useTimetableGrid";
 import { X } from "lucide-react";
+import { findExamClashes } from "@/lib/exams";
+import ExamList from "./ExamList";
+import SectionHeading from "./SectionHeading";
 
 export default function TimetableApp() {
   const session = useSession();
@@ -182,6 +185,17 @@ export default function TimetableApp() {
     checkValidity();
   }, [timetableGrid]);
 
+  // exams of the selected modules must not overlap either (independent of index)
+  const selectedMods = useMemo(() => {
+    const selected = new Set(modIndexesBasic.map((m) => m.courseCode));
+    return mods.filter((m) => selected.has(m.course_code));
+  }, [mods, modIndexesBasic]);
+  const examClashes = useMemo(() => findExamClashes(selectedMods), [selectedMods]);
+  const examClashCodes = useMemo(
+    () => new Set(examClashes.flatMap((c) => [c.a.course_code, c.b.course_code])),
+    [examClashes]
+  );
+
   // calculate total aus
   const aus: number = useMemo(() => {
     return mods.reduce((total, mod) => {
@@ -210,7 +224,7 @@ export default function TimetableApp() {
         Latest End Time: {latestEndTime} <br />
         <div>
           Timetable Shown:{" "}
-          {valid ? (
+          {valid && examClashes.length === 0 ? (
             <span className="text-green-500">Valid</span>
           ) : (
             <span className="text-red-600">Contains Clashes</span>
@@ -228,7 +242,18 @@ export default function TimetableApp() {
               ))}
             </div>
           )}
+          {examClashes.length > 0 && (
+            <div className="text-red-600">
+              {examClashes.map(({ a, b, exam }) => (
+                <div key={`${a.course_code}-${b.course_code}`}>
+                  Exam clash: {a.course_code} &amp; {b.course_code} ({exam.date},{" "}
+                  {exam.time})
+                </div>
+              ))}
+            </div>
+          )}
         </div>
+        {modIndexesBasic.length > 0 && <SectionHeading>Modules</SectionHeading>}
         {unavailableMods.map((m) => (
           <div
             key={m.courseCode}
@@ -243,7 +268,7 @@ export default function TimetableApp() {
             <button
               type="button"
               aria-label={`Remove ${m.courseCode}`}
-              className="cursor-pointer flex-shrink-0"
+              className="cursor-pointer flex-shrink-0 rounded-md p-1 -m-1 transition-colors hover:bg-black/10 dark:hover:bg-white/15"
               onClick={() => removeCourse(m.courseCode)}
             >
               <X />
@@ -265,6 +290,7 @@ export default function TimetableApp() {
             }
           />
         ))}
+        <ExamList mods={selectedMods} clashingCodes={examClashCodes} />
       </div>
       <TimetableDiv
         mods={mods}

@@ -416,3 +416,23 @@ This also cuts the number of blocks drawn when a module's indexes are expanded.
 in `LessonBlock.tsx`) after rendering and on resize, and raises the height of
 the 30-minute rows (minimum 3rem) until the most text-heavy block fits. The
 time labels and hourly shading follow the row height.
+
+## 15. Exams
+
+The scraper now uploads `{YYYY_S}/exam_data.json` (NTU exam timetable) next to
+the module data.
+
+- `src/actions/getMods.ts` loads the selected semester's exams with the module
+  data and attaches each module's exam as `mod.exam` (`IExam`; `null` = no exam
+  for that module; `undefined` = no exam timetable for the semester yet, or it
+  couldn't be fetched — modules still load).
+- **Module page** (`mods/[slug]`): an Exam section with day, date, time,
+  duration, venue (or "not published yet") and open-book marking.
+- **Planner**: an "Exams" list below the module list (`ExamList.tsx`) shows
+  the selected modules' exams in date order, each with its module code and
+  name. Modules without an exam are left out.
+- **Exam clashes** (`src/lib/exams.ts`, `findExamClashes`): two exams clash if
+  they're on the same date and their start..start+duration overlap. A clash
+  makes the timetable "Contains Clashes", is listed ("Exam clash: A & B …"),
+  and shows both exams in red in the Exams list. Schedule generation refuses up front
+  when the selected modules' exams clash, since no choice of index can fix it.
