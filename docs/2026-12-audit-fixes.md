@@ -342,6 +342,7 @@ semester, and "View Timetable" now links to `/plan?timetableId=…` (it used
 | `src/app/(root)/mods/page.tsx` | selected-semester label |
 | `prisma/schema.prisma`, `prisma/migrations/20261205000000_add_timetable_semester/` | `timetable.semester` column |
 | `src/app/(root)/plan/page.tsx` | withhold other-semester timetable, pass semester |
+| `src/lib/exportTimetable.ts` (new), `src/components/DownloadButton.tsx` | data-driven PDF/PNG export |
 | `src/components/UserTimetableSelect.tsx` | instant switching, save prompt, autosave status, delete, semester labels |
 | `src/components/ComboBoxPro.tsx` | optional lighter `description`, id-keyed options |
 | `src/hooks/useAutosave.ts` (new) | debounced autosave + status |
@@ -360,3 +361,58 @@ semester, and "View Timetable" now links to `/plan?timetableId=…` (it used
 | `vercel-scraper/api/parse.ts` | cron auth, write `latest.txt` last, minified JSON, rebuild index |
 | `vercel-scraper/lib/semester_config.ts` | `listSemesters`, `saveSemesterIndex` |
 | `vercel-scraper/scripts/update-semester-index.ts` (new) | rebuild `semesters.json` manually |
+
+## 14. Timetable download rebuilt (data-driven, not a screenshot)
+
+The old Download button screenshotted the `#timetable-app` element with
+html2canvas and pasted the image into a PDF. The result depended on window
+width, zoom, dark mode and scroll position, and often came out cropped or
+squashed.
+
+`src/lib/exportTimetable.ts` now builds the page from the timetable data:
+
+- One layout in millimetres on an **A4 portrait** page (210 × 297 mm, so the
+  grid gets the full page height) drawn by two renderers: a **vector PDF**
+  (jsPDF; selectable text, sharp when printed) and a **PNG** (offscreen canvas,
+  1260×1782). Both look the same on every device.
+- No page header: each page starts straight with the table. Below the table,
+  a "N modules · X AUs" line, then a legend with each module's colour, name,
+  index and AUs. (The timetable name is still used for the file name.)
+- The time axis fits the lessons (rounded to the half hour); Saturday appears
+  only when used. Overlapping lessons sit side by side.
+- One class listed several times by NTU because its venue changes by week
+  (same type, group, day and time) becomes one block. The venue and remark of
+  each listed row are copied as-is, one line per row, e.g.
+  "LT2A Teaching Wk1-9,11-13" then "ONLINE Teaching Wk10" (weeks are not
+  parsed or rewritten; exact duplicate rows are dropped).
+- **Text is never shrunk to nothing or cut off; the timetable grows instead.**
+  Lesson text is word-wrapped to the block width using real font metrics
+  (breaking after spaces, commas and slashes). Each block uses the largest font
+  (8/7 pt, down to 5/4.5 pt in very narrow columns) at which its longest word
+  fits, so words are never split. The time axis is then stretched until every
+  block's lines fit. A normal timetable fills one A4 page; a taller one
+  continues on further A4 pages (day headers repeated), breaking
+  at the half-hour that cuts the fewest classes. A class cut by the break
+  repeats its text on the next page. The legend goes after the grid, on a new
+  page if needed. The PNG is one continuous image (1260 px wide, as tall as
+  needed). Text colour is picked for contrast with the module colour. Lessons
+  with no fixed day/time are listed in a note.
+- `DownloadButton.tsx` offers PDF, PNG and JSON (the module/index list), names
+  files after the timetable and semester (e.g. `main-plan-2026_2.pdf`), and is
+  disabled when there's nothing to export.
+
+### Same merging on screen
+
+`src/lib/lessonVenues.ts` (`mergeWeekVariants`) is shared by the export and the
+planner (`TimetableDiv.tsx` → `LessonBlock.tsx`). The planner used to draw such
+a class as two or three side-by-side blocks at the same time (e.g. LT26 and
+ONLINE); it is now one block listing each row's venue and remark as-is
+("LT26 Teaching Wk1-9,11-13", "ONLINE Teaching Wk10").
+This also cuts the number of blocks drawn when a module's indexes are expanded.
+
+### Planner rows grow to fit
+
+`TimetableDiv.tsx` measures each lesson block's content (`data-lesson-content`
+in `LessonBlock.tsx`) after rendering and on resize, and raises the height of
+the 30-minute rows (minimum 3rem) until the most text-heavy block fits. The
+time labels and hourly shading follow the row height.

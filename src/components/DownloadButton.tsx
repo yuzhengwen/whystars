@@ -1,71 +1,106 @@
-import React from "react";
-import { Download } from "lucide-react";
-import { useTimetableStore } from "@/stores/useTimetableStore";
-import html2canvas from "html2canvas-pro";
-import jsPDF from "jspdf";
+"use client";
+import React, { useState } from "react";
+import { Download, FileImage, FileJson, FileText, Loader2 } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
+import { Button } from "./ui/button";
+import { IMod } from "@/lib/models/modModel";
+import { ModIndexBasic } from "@/types/modtypes";
+import { useCurrentSemester } from "@/context/TimetableContexts";
+import { formatSemester } from "@/lib/semesterFormat";
+import {
+  downloadBlob,
+  downloadTimetablePdf,
+  downloadTimetablePng,
+  exportFileBase,
+  hasExportableLessons,
+  type TimetableExportInput,
+} from "@/lib/exportTimetable";
 
-const DownloadButton = () => {
-  const modIndexesBasic = useTimetableStore((state) => state.modIndexesBasic);
-  function downloadJson() {
-    const fileName = "timetable.json";
-    const contentType = "text/plain";
-    const a = document.createElement("a");
-    const file = new Blob([JSON.stringify(modIndexesBasic)], {
-      type: contentType,
-    });
-    a.href = URL.createObjectURL(file);
-    a.download = fileName;
-    a.click();
-  }
-  function downloadPdf() {
-    const input = document.getElementById("timetable-app") as HTMLElement;
-    html2canvas(input).then((canvas) => {
-      const imgData = canvas.toDataURL("image/png");
-      const pdf = new jsPDF("portrait", "mm", "a4");
-      const canvasWidth = canvas.width;
-      const canvasHeight = canvas.height;
-      const ratio = canvasWidth / canvasHeight;
-      const pageWidth = pdf.internal.pageSize.width;
-      const pageHeight = pdf.internal.pageSize.height;
-      const pageRatio = pageWidth / pageHeight;
-      if (ratio > pageRatio) {
-        // canvas is wider than page, scale by width
-        const scale = pageWidth / canvasWidth;
-        pdf.addImage(imgData, "PNG", 0, 0, pageWidth, canvasHeight * scale);
-      } else {
-        // canvas is taller than page, scale by height
-        const scale = pageHeight / canvasHeight;
-        pdf.addImage(imgData, "PNG", 0, 0, canvasWidth * scale, pageHeight);
-      }
-      //pdf.output("dataurlnewwindow");
-      pdf.save("download.pdf");
-    });
-  }
+type Props = {
+  mods: IMod[];
+  modIndexesBasic: ModIndexBasic[];
+  modColors: Record<string, string>;
+  /** Name of the open timetable, used as the title and file name. */
+  title: string;
+};
+
+/**
+ * Exports the timetable from its data (not a screenshot), so the file looks
+ * the same regardless of window size, theme or what's expanded on screen.
+ */
+const DownloadButton = ({ mods, modIndexesBasic, modColors, title }: Props) => {
+  const semester = useCurrentSemester();
+  const [busy, setBusy] = useState(false);
+
+  const input: TimetableExportInput = {
+    mods,
+    modIndexesBasic,
+    modColors,
+    title,
+    semesterLabel: semester ? formatSemester(semester) : undefined,
+  };
+  const base = exportFileBase(title, semester);
+  const disabled = busy || !hasExportableLessons(input);
+
+  const run = async (fn: () => Promise<void> | void) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (err) {
+      console.error("Export failed:", err);
+      alert("Couldn't export the timetable. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <div>
-      <DropdownMenu>
-        <DropdownMenuTrigger className="hover:cursor-pointer">
-          <Download />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <div className="flex flex-col">
-            <DropdownMenuItem onClick={downloadJson} className="w-fit">
-              Download JSON
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={downloadPdf} className="w-fit">
-              Download PDF
-            </DropdownMenuItem>
-          </div>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild disabled={disabled}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          title={
+            disabled && !busy ? "Add modules to download" : "Download timetable"
+          }
+        >
+          {busy ? <Loader2 className="animate-spin" /> : <Download />}
+          Download
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuItem
+          onClick={() => run(() => downloadTimetablePdf(input, `${base}.pdf`))}
+        >
+          <FileText /> PDF (A4)
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => run(() => downloadTimetablePng(input, `${base}.png`))}
+        >
+          <FileImage /> Image (PNG)
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() =>
+            run(() =>
+              downloadBlob(
+                new Blob([JSON.stringify(modIndexesBasic, null, 2)], {
+                  type: "application/json",
+                }),
+                `${base}.json`
+              )
+            )
+          }
+        >
+          <FileJson /> Data (JSON)
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 
