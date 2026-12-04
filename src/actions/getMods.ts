@@ -62,14 +62,6 @@ async function getModMap(): Promise<Map<string, IMod>> {
   return mods;
 }
 
-export const fetchMod = async (courseCode: string): Promise<IMod> => {
-  const mod = (await getModMap()).get(courseCode);
-  if (!mod) {
-    throw new Error("No mod found");
-  }
-  return mod;
-};
-
 /**
  * Returns the mods that exist in the current semester's data.
  * Course codes that aren't offered this semester are skipped, not thrown on,

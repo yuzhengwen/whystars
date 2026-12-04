@@ -25,6 +25,31 @@ const ModIndexBasicSchema = z.object({
   index: z.string(),
 });
 export const ModIndexBasicArraySchema = z.array(ModIndexBasicSchema);
+
+/** Most modules a working timetable keeps (far above any real semester). */
+export const MAX_TIMETABLE_MODS = 50;
+
+/**
+ * Cleans an untrusted list (localStorage, an old saved timetable): drops
+ * entries that aren't {courseCode, courseName, index} strings or have an
+ * empty code, normalises the code, keeps the first entry per module, and
+ * caps the length. Anything that isn't an array becomes [].
+ */
+export function sanitizeModIndexes(value: unknown): ModIndexBasic[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: ModIndexBasic[] = [];
+  for (const item of value) {
+    const parsed = ModIndexBasicSchema.safeParse(item);
+    if (!parsed.success) continue;
+    const courseCode = parsed.data.courseCode.trim().toUpperCase();
+    if (!courseCode || seen.has(courseCode)) continue;
+    seen.add(courseCode);
+    out.push({ ...parsed.data, courseCode, index: parsed.data.index.trim() });
+    if (out.length >= MAX_TIMETABLE_MODS) break;
+  }
+  return out;
+}
 // Represents the CHOSEN mod + index
 export type ModIndex = ModIndexBasic & {
   lessons: ILesson[];

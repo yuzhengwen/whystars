@@ -471,3 +471,51 @@ the module data.
   ("LT2A / ONLINE"); notes hold the module name, index, group and NTU's
   venue/week lines as-is. Times are Asia/Singapore.
 - Classes with no day/time are left out; exams aren't included.
+
+## 18. Validating the stored working timetable
+
+zustand's `persist` merges whatever is in `localStorage["timetable-store"]`
+over the initial state without checking it. A `modIndexesBasic` that wasn't an
+array (old app version, manual edit) crashed the planner
+(`modIndexesBasic.filter is not a function`).
+
+- `useTimetableStore` now has a `merge` that validates on load:
+  `sanitizeModIndexes` (`src/types/modtypes.ts`) keeps only
+  `{courseCode, courseName, index}` string entries with a non-empty code,
+  trims/upper-cases codes, keeps the first entry per module and caps the list
+  at 50; anything not an array becomes `[]`. `semester` must be a `YYYY_S`
+  key, else `null`. Unparseable JSON already fell back to the defaults.
+- `setModIndexesBasic` and opening a saved timetable use the same sanitizer
+  (a damaged saved list keeps its valid entries instead of becoming empty).
+- After module details load, a stored index the module no longer has is
+  replaced with its first index (before, the grid drew the first index while
+  the picker showed the stale one). Modules with no indexes are listed as
+  "not offered this semester" instead of crashing the grid.
+- `loadMods` splits requests into 30 codes each (the API limit), so a list
+  longer than 30 no longer fails to load entirely.
+- The persist `version` stays 0: changing it without a `migrate` would make
+  zustand discard every user's stored timetable.
+
+Tested in Chrome by writing bad values to localStorage: non-array, mixed
+valid/invalid/duplicate entries with a non-existent index, bad semester,
+invalid JSON, `state: null`. All load without errors; the old code crashed on
+the non-array case.
+
+## 19. Modules that no longer exist
+
+A stored or saved module code missing from the selected semester's data:
+
+- Planner: listed under Modules as "not offered this semester" with a remove
+  button; it's kept in the timetable (and in a saved one) but left out of the
+  grid, AUs, clash checks, exams, Generate Schedules and every export.
+  `fetchMods` skips unknown codes instead of failing the whole list.
+- `/mods/CODE`: 404 page.
+- Adding (search or "Add to Timetable" / `/plan?add=CODE`) is unified with
+  the above: the module is always added. If it exists it gets its first index;
+  if it doesn't exist or has no indexes it's added anyway (no index) and shows
+  as the same greyed, struck-through "not offered this semester" row, left out
+  of the grid. Adding a module already in the timetable keeps its chosen index.
+  (Before: a missing code was silently logged; one with no indexes alerted.)
+- Adding goes through `/api/mods`; the `fetchMod` server action was removed.
+- A module with no indexes this semester is treated as not offered.
+- A stored index the module doesn't have is replaced with its first index.

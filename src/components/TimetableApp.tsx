@@ -8,10 +8,9 @@ import ModSearchBar from "@/components/ModSearchBar";
 import {
   ModInfoBasic,
   ModIndexBasic,
-  ModIndexBasicArraySchema,
+  sanitizeModIndexes,
 } from "@/types/modtypes";
 import { useTimetableStore } from "@/stores/useTimetableStore";
-import { fetchMod } from "@/actions/getMods";
 import { loadMods } from "@/lib/loadMods";
 import { useSession } from "next-auth/react";
 import UserTimetableSelect from "./UserTimetableSelect";
@@ -54,16 +53,30 @@ export default function TimetableApp() {
       return;
     }
     loadMods(codes)
-      .then((newMods) => {
+      .then((loaded) => {
         if (cancelled) return;
+        // a module with no indexes can't be placed: list it as unavailable
+        const newMods = loaded.filter((m) => m.indexes.length > 0);
         setMods(newMods);
         setFetchedCodes(new Set(codes));
+        // A stored index the module no longer has (old data, edited storage)
+        // would be drawn as the first index while the picker shows the stale
+        // one: store the first index so both agree.
+        const byCode = new Map(newMods.map((m) => [m.course_code, m]));
+        let changed = false;
+        const repaired = modIndexesBasic.map((m) => {
+          const mod = byCode.get(m.courseCode);
+          if (!mod || mod.indexes.some((i) => i.index === m.index)) return m;
+          changed = true;
+          return { ...m, index: mod.indexes[0].index };
+        });
+        if (changed) setModIndexesBasic(repaired);
       })
       .catch((err) => console.error("Failed to load mods:", err));
     return () => {
       cancelled = true;
     };
-  }, [modIndexesBasic]);
+  }, [modIndexesBasic, setModIndexesBasic]);
 
   // courses saved in the timetable that aren't in the current semester's data
   // (only codes a completed fetch asked for, so newly added mods don't flash here)
@@ -126,10 +139,8 @@ export default function TimetableApp() {
     // tidied): the local copy is the newest and is being autosaved, so keep it.
     if (open?.id === initialTimetable.id) return;
     setCurrentTimetable(initialTimetable);
-    const parsed = ModIndexBasicArraySchema.safeParse(
-      initialTimetable.modindexes
-    );
-    setModIndexesBasic(parsed.success ? parsed.data : []);
+    // keep the valid entries of an old or damaged saved list
+    setModIndexesBasic(sanitizeModIndexes(initialTimetable.modindexes));
   }, [setModIndexesBasic, initialTimetable, setCurrentTimetable]);
 
   // Came back to /plan (e.g. via the nav link) while a cloud timetable is
@@ -150,17 +161,21 @@ export default function TimetableApp() {
     currentTimetable,
   ]);
 
+  // Adds a module with its first index. A module that isn't offered this
+  // semester (or has no indexes) is still added: like any such module already
+  // in the timetable, it's listed greyed out and left out of the grid.
   const addModByCode = useCallback(
     async (courseCode: string) => {
-      const newMod = await fetchMod(courseCode);
-      if (newMod.indexes.length === 0) {
-        alert(`${courseCode} has no indexes this semester.`);
-        return;
-      }
+      const code = courseCode.trim().toUpperCase();
+      if (!code) return;
+      // already in the timetable: keep its chosen index
+      const { modIndexesBasic: current } = useTimetableStore.getState();
+      if (current.some((m) => m.courseCode === code)) return;
+      const [mod] = await loadMods([code]);
       setCourseIndex(
-        newMod.course_code,
-        newMod.course_name,
-        newMod.indexes[0].index
+        code,
+        mod?.course_name ?? code,
+        mod?.indexes[0]?.index ?? ""
       );
     },
     [setCourseIndex]
@@ -294,7 +309,15 @@ export default function TimetableApp() {
             <div className="flex flex-col">
               <span className="line-through">{m.courseName}</span>
               <span className="text-sm">
-                {m.courseCode} · index {m.index} — not offered this semester
+                {[
+                  // a module added without data has its code as its name
+                  m.courseName !== m.courseCode ? m.courseCode : null,
+                  m.index ? `index ${m.index}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                {m.courseName !== m.courseCode || m.index ? " — " : ""}not
+                offered this semester
               </span>
             </div>
             <button

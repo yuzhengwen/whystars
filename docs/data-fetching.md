@@ -110,30 +110,125 @@ fullDataCache: Map<semester, { expires: number; mods: Promise<Map<course_code, I
 
 Everything that needs module details goes through this map:
 `fetchMods(codes)` (at most 30 codes per call; codes missing from the semester
-are skipped, not errors) and `fetchMod(code)`. That covers the module pages
+are skipped, not errors). That covers the module pages
 (`/mods/[slug]`), the planner (`TimetableApp`, including opened cloud
 timetables, via `GET /api/mods`) and `askAI`.
 
 ## 5. In the browser
 
-There's no client-side data cache. Pages and server actions ask the server,
-which answers from the caches above:
+There's no client-side data cache. Pages and requests ask the server, which
+answers from the caches above:
 
-- the planner loads the working timetable's modules from `GET /api/mods?codes=…`
-  (`src/app/api/mods/route.ts`, client helper `src/lib/loadMods.ts`), again
-  whenever the selection changes. It's a route, not the `fetchMods` server
-  action, because a server action's result can be dropped when a navigation
-  happens while it's in flight (this emptied the planner when coming back to
-  `/plan` with a timetable open). Adding one module uses the `fetchMod` action;
-- module pages are rendered on the server.
+- the planner loads module details from `GET /api/mods?codes=A,B`
+  (`src/app/api/mods/route.ts`, client helper `src/lib/loadMods.ts`). It's a
+  route, not the `fetchMods` server action, because a server action's result
+  can be dropped when a navigation happens while it's in flight (this emptied
+  the planner when coming back to `/plan` with a timetable open);
+- module pages (`/mods/CODE`) are rendered on the server.
+
+`/api/mods` normalises codes (trim, upper-case), returns only the modules that
+exist in the selected semester (unknown codes are left out, not errors) and
+answers 400 for more than 30 codes. `loadMods` splits longer lists into
+requests of 30 and joins the results.
 
 The browser only stores the user's working timetable in `localStorage`
-(`timetable-store`: modules and indexes of one semester; cleared when switching
-semester). Module colours and
-blacklist timings are in memory only. Signed-in users' saved timetables are in
-Postgres.
+(`timetable-store`: modules and indexes of one semester, plus that semester;
+cleared when switching semester). Module colours and blacklist timings are in
+memory only. Signed-in users' saved timetables are in Postgres.
 
-## 6. Consequences
+## 6. The working timetable: validation and fallbacks
+
+The working timetable is a list of `{courseCode, courseName, index}`
+(`modIndexesBasic` in `useTimetableStore`). It can come from places the app
+doesn't control — `localStorage` from an older version or edited by hand, a
+timetable saved semesters ago, an old "Add to Timetable" link — so it's
+treated as untrusted and checked in two layers: **shape** on the way in,
+**existence** against the server's data on every load.
+
+### 6.1 Shape: on the way into the store
+
+`sanitizeModIndexes` (`src/types/modtypes.ts`) runs on every write path:
+loading `localStorage` (the store's persist `merge`), `setModIndexesBasic`,
+and opening a saved timetable.
+
+| Input | Result |
+|---|---|
+| not an array (string, object, `null`) | `[]` |
+| entry missing `courseCode` / `courseName` / `index`, or not strings | entry dropped |
+| empty code | entry dropped |
+| code with spaces / lower case | trimmed, upper-cased |
+| same code twice | first entry kept |
+| more than 50 entries | first 50 kept |
+| `semester` not a `YYYY_S` key | `null` (then adopted from the server, below) |
+| unparseable JSON in `localStorage` | zustand keeps the defaults (empty) |
+
+A damaged saved timetable keeps its valid entries instead of opening empty.
+The persist `version` stays 0: bumping it without a `migrate` would make
+zustand discard every user's stored timetable.
+
+### 6.2 Existence: checked against the server on every load
+
+`TimetableApp`'s load effect runs on page load and whenever the list changes.
+It sends **all** codes to `/api/mods`, then reconciles the list with the reply:
+
+| Server reply for a code | Shown as | Store change |
+|---|---|---|
+| module with the stored index | normal module, in the grid | none |
+| module without the stored index (index removed, or added with none) | normal module with its **first** index | index set to the first index |
+| module with **no indexes** | grey, struck-through "not offered this semester" row | none |
+| code missing (not offered this semester) | same grey row | none |
+
+Grey rows stay in the timetable (and in a saved one), so they come back if
+the module is offered again or the user returns to a semester that has it;
+the next load gives them their first index (row 2). They're left out of
+everything computed from module data: the grid, AU total, clash and exam
+checks, Generate Schedules, and the PDF/PNG/iCal exports. The X removes them.
+
+Everything shown is derived from the current list (`selectedMods` =
+the list's codes, in order, that the last reply returned with indexes), so
+details from an earlier reply can't outlive the selection — e.g. right after
+switching semester, an empty list clears the planner at once without a request.
+
+### 6.3 Adding a module
+
+Search and "Add to Timetable" (`/plan?add=CODE`) both call `addModByCode`:
+
+| Case | Result |
+|---|---|
+| already in the list | nothing (local check only, so the chosen index isn't reset; the entry itself was checked by 6.2) |
+| exists with indexes | added with its first index |
+| exists with no indexes | added with no index → grey row |
+| doesn't exist this semester | added (name = code, no index) → grey row, shown as just the code |
+
+Adding changes the list, so 6.2 runs again and checks the new entry as well.
+For a signed-in user with a timetable in the URL, `?add` waits until that
+timetable has loaded so loading it can't overwrite the addition.
+
+### 6.4 When a request fails
+
+A module is only marked "not offered" after a **successful** reply left it
+out; a failed request never marks or changes anything.
+
+| Failure | Effect |
+|---|---|
+| `/api/mods` fails while loading the list | logged to the console; the reply isn't applied, so modules not loaded yet don't show (no message — known gap). Retried on the next list change or reload |
+| `/api/mods` fails while adding | logged; nothing is added (the click appears to do nothing) |
+| `module_full_data.json` download fails on the server | the cache entry is dropped so the next request retries; `/api/mods` answers with an error |
+| `exam_data.json` missing or fails | modules load without exams ("Exam timetable not published yet") until the cache entry expires |
+| more than 30 codes in one `/api/mods` request | 400; `loadMods` never sends that many |
+
+### 6.5 Semester fallbacks
+
+| Situation | Fallback |
+|---|---|
+| no `semester` cookie, or one not in `semesters.json` | newest semester |
+| `semesters.json` missing or invalid | `latest.txt` alone |
+| stored `semester` differs from the server's | switch the store to the server's semester (clears the list), **unless** the list has modules and the stored semester is still available: then the cookie is set back to it, so an unchosen semester change (new semester published, cookies cleared) can't wipe the list |
+| user switches semester | list cleared, nothing open; an unsaved non-empty list is offered to be saved first |
+| URL timetable belongs to another semester | asks to switch; never loaded into the wrong semester |
+| `/mods/CODE` not offered in the selected semester | 404 page |
+
+## 7. Consequences
 
 - **New data appears within 8 hours of a scrape**, sooner only if the server
   restarts or redeploys (which empties the in-memory cache).
@@ -146,7 +241,7 @@ Postgres.
 - **Missing exams never break modules**; they just don't show until the next
   refresh after the exam file appears.
 
-## 7. Changing it
+## 8. Changing it
 
 - **Lifetime:** `CACHE_TTL_MS` in `src/actions/getMods.ts` (in-memory) and the
   `revalidate: 28800` values in `getMods.ts` / `src/lib/semester.ts`. Keep them

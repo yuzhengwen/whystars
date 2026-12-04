@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { ModIndexBasic } from "@/types/modtypes";
+import { ModIndexBasic, sanitizeModIndexes } from "@/types/modtypes";
+import { isSemesterKey } from "@/lib/semesterFormat";
 import { timetable } from "@prisma/client";
 
 interface TimetableState {
@@ -29,7 +30,8 @@ export const useTimetableStore = create<TimetableState>()(
   persist(
     (set, get) => ({
       modIndexesBasic: [],
-      setModIndexesBasic: (data) => set({ modIndexesBasic: data }),
+      setModIndexesBasic: (data) =>
+        set({ modIndexesBasic: sanitizeModIndexes(data) }),
 
       setCourseIndex: (courseCode, courseName, index) => {
         const current = get().modIndexesBasic;
@@ -74,6 +76,17 @@ export const useTimetableStore = create<TimetableState>()(
         modIndexesBasic: state.modIndexesBasic,
         semester: state.semester,
       }),
+      // localStorage can hold anything (old app versions, manual edits):
+      // validate instead of spreading it over the state as-is. Unparseable
+      // JSON never gets here (zustand keeps the defaults).
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Record<string, unknown>;
+        return {
+          ...current,
+          modIndexesBasic: sanitizeModIndexes(p.modIndexesBasic),
+          semester: isSemesterKey(p.semester) ? p.semester : null,
+        };
+      },
     }
   )
 );
