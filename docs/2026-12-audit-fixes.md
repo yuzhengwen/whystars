@@ -521,3 +521,23 @@ A stored or saved module code missing from the selected semester's data:
 - Adding goes through `/api/mods`; the `fetchMod` server action was removed.
 - A module with no indexes this semester is treated as not offered.
 - A stored index the module doesn't have is replaced with its first index.
+
+## 20. Blacklist timings: chips and a dialog
+
+The blacklist used one long row of inputs per timing (day select, two native
+time inputs, "Avoid Day" checkbox), which overflowed on phones.
+
+- Each timing is now a chip ("MON 09:00–10:30 ×", "FRI All day ×") in a
+  wrapping list under "Blacklisted timings". Click a chip to edit it; × removes
+  it (`ConstraintsInput.tsx`).
+- "Add Blacklist Timing" opens `BlacklistDialog.tsx`: day toggles (pick
+  several days at once → one rule per day), "All day", and From/To selects in
+  30-minute steps matching the timetable grid. Add is disabled until at least
+  one day and a valid range (To after From) or All day are chosen, so
+  incomplete rules can't exist. Identical rules are skipped
+  (`useConstraintsStore`: `addDayConfigs`, `replaceDayConfig`).
+- Fixed: the scheduler applied only the **first** rule per day (`find`); it
+  now checks every rule for the day. Rules with no times are ignored.
+- Fixed: the old row's day select wasn't bound to the stored value, so after
+  removing a row the shown day could be wrong. `DayConfig.tsx` was removed.
+- Times are stored as "0830" (the old "08:30" form is still accepted).
