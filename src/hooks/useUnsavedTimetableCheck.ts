@@ -2,10 +2,6 @@
 import { useSession } from "next-auth/react";
 import { getUserTimetables } from "@/actions/timetable";
 import { useTimetableStore } from "@/stores/useTimetableStore";
-import {
-  fingerprintModIndexes,
-  fingerprintStoredModIndexes,
-} from "@/types/modtypes";
 
 export type UnsavedTimetable = {
   moduleCount: number;
@@ -17,34 +13,27 @@ export type UnsavedTimetable = {
 
 /**
  * Returns a function that checks whether the working timetable would be lost
- * by leaving it (switching semester or opening another timetable): nothing is
- * open, it has modules, and no saved timetable of its semester already has
- * exactly these indexes. Resolves to null when there's nothing to lose.
+ * by leaving it (switching semester or opening another timetable): no saved
+ * timetable is open (an open one autosaves) and it has modules. Resolves to
+ * null when there's nothing to lose. A working timetable that happens to match
+ * a saved one still counts: it isn't that timetable, so leaving clears it.
  */
 export function useUnsavedTimetableCheck() {
   const { status } = useSession();
   return async (): Promise<UnsavedTimetable | null> => {
-    const { currentTimetable, modIndexesBasic, semester } =
-      useTimetableStore.getState();
-    // an open timetable autosaves; an empty one has nothing to lose
+    const { currentTimetable, modIndexesBasic } = useTimetableStore.getState();
     if (currentTimetable || modIndexesBasic.length === 0) return null;
     const moduleCount = modIndexesBasic.length;
     if (status !== "authenticated") {
       return { moduleCount, existingNames: [], canSave: false };
     }
-    let saved: Awaited<ReturnType<typeof getUserTimetables>> = [];
+    let existingNames: string[] = [];
     try {
-      saved = await getUserTimetables();
+      existingNames = (await getUserTimetables()).map((t) => t.name);
     } catch (err) {
+      // saving still works; the form just can't warn about a duplicate name
       console.error("Couldn't load saved timetables:", err);
     }
-    const fp = fingerprintModIndexes(modIndexesBasic);
-    const alreadySaved = saved.some(
-      (t) =>
-        (!t.semester || t.semester === semester) &&
-        fingerprintStoredModIndexes(t.modindexes) === fp
-    );
-    if (alreadySaved) return null;
-    return { moduleCount, existingNames: saved.map((t) => t.name), canSave: true };
+    return { moduleCount, existingNames, canSave: true };
   };
 }

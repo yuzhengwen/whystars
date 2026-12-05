@@ -443,8 +443,10 @@ the module data.
   semester) empties the working timetable and closes the open timetable; the
   planner lands on "Select or Create Timetable".
 - Before switching, `useUnsavedTimetableCheck` checks whether anything would be
-  lost: no timetable open (an open one autosaves), the working timetable has
-  modules, and no saved timetable of its semester has exactly those indexes.
+  lost: no timetable open (an open one autosaves) and the working timetable
+  has modules. (An earlier version also skipped the prompt when a saved
+  timetable had exactly the same indexes; removed, so matching a saved
+  timetable still prompts. Same rule in the timetable dropdown.)
   - Signed in: `SaveCurrentTimetableDialog` asks "Do you want to save current
     timetable?". Yes → name → saved under the **current** semester, then
     switch. No → switch. Closing the dialog cancels.
