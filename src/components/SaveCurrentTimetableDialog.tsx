@@ -82,9 +82,9 @@ export default function SaveCurrentTimetableDialog({
             <DialogHeader>
               <DialogTitle>Clear current timetable?</DialogTitle>
               <DialogDescription>
-                Your current timetable ({moduleCount} module
-                {moduleCount === 1 ? "" : "s"}) will be cleared. {consequence}{" "}
-                Sign in to save timetables.
+                You have {moduleCount} module{moduleCount === 1 ? "" : "s"} in
+                your current timetable. {consequence} Sign in to save
+                timetables.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

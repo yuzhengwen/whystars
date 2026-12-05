@@ -54,9 +54,7 @@ export default function SemesterSwitchDialog({
               </>
             )}
             . Opening it switches the whole site (planner and module list) to{" "}
-            {formatSemester(semester)}. Your unsaved{" "}
-            {currentSemester ? formatSemester(currentSemester) : "current"}{" "}
-            timetable is kept and comes back when you switch back.
+            {formatSemester(semester)} and replaces your current timetable.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

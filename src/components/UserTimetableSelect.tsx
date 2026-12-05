@@ -15,10 +15,6 @@ import { useRouter } from "next/navigation";
 import { formatSemester } from "@/lib/semesterFormat";
 import { useSemesterSwitch } from "@/hooks/useSemesterSwitch";
 import { useAutosave, type AutosaveStatus } from "@/hooks/useAutosave";
-import {
-  fingerprintModIndexes,
-  fingerprintStoredModIndexes,
-} from "@/types/modtypes";
 import SemesterSwitchDialog from "./SemesterSwitchDialog";
 import SaveCurrentTimetableDialog from "./SaveCurrentTimetableDialog";
 
@@ -88,18 +84,12 @@ const UserTimetableSelect = () => {
 
   /**
    * The working timetable has modules that would be lost by opening another
-   * one: nothing is open, it isn't empty, and no saved timetable of this
-   * semester already has exactly these indexes (e.g. after a page reload).
+   * one: nothing is open (an open one autosaves) and it isn't empty. Matching
+   * a saved timetable doesn't count as saved (same rule as switching
+   * semester, see useUnsavedTimetableCheck).
    */
-  const hasUnsavedWork = () => {
-    if (currentTimetable || modIndexesBasic.length === 0) return false;
-    const fp = fingerprintModIndexes(modIndexesBasic);
-    return !timetables.some(
-      (t) =>
-        (!t.semester || t.semester === currentSemester) &&
-        fingerprintStoredModIndexes(t.modindexes) === fp
-    );
-  };
+  const hasUnsavedWork = () =>
+    !currentTimetable && modIndexesBasic.length > 0;
 
   /** Opens `t`, asking first if it belongs to another semester. */
   const proceedOpen = async (t: timetable) => {

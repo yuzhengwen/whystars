@@ -219,6 +219,9 @@ out; a failed request never marks or changes anything.
 
 ### 6.5 Semester fallbacks
 
+The user-facing switching behaviour (warnings, saving, signed in vs out) is
+in `semester-switching.md`.
+
 | Situation | Fallback |
 |---|---|
 | no `semester` cookie, or one not in `semesters.json` | newest semester |
