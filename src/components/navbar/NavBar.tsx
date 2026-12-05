@@ -5,6 +5,7 @@ import { navItems } from "@/lib/constants";
 import MobileNav from "../MobileNav";
 import NavBarClient from "./NavBarClient";
 import SemesterSwitcher from "./SemesterSwitcher";
+import SemesterSync from "./SemesterSync";
 import {
   formatSemester,
   getAvailableSemesters,
@@ -32,10 +33,16 @@ const NavBar = async () => {
   const semesterData = await loadSemesters();
   return (
     <>
-      <header className="justify-between items-center px-4 py-2 bg-secondary text-primary flex">
-        <div className="flex items-center space-x-4">
-          <MobileNav />
-          <h1 className="text-xl font-bold">Why Stars</h1>
+      {semesterData && (
+        <SemesterSync
+          semesters={semesterData.semesters.map((s) => s.value)}
+          selected={semesterData.selected}
+        />
+      )}
+      <header className="justify-between items-center gap-2 px-4 py-2 bg-secondary text-primary flex">
+        <div className="flex items-center gap-3 min-w-0">
+          <MobileNav semesterData={semesterData} />
+          <h1 className="text-xl font-bold whitespace-nowrap">Why Stars</h1>
         </div>
         <nav className="space-x-4 flex-row items-center md:flex hidden">
           {Array.from(navItems).map(([key, value]) => (
@@ -44,12 +51,15 @@ const NavBar = async () => {
             </Link>
           ))}
         </nav>
-        <div className="flex items-center space-x-4">
+        <div className="flex items-center gap-2 md:gap-4 shrink-0">
+          {/* on mobile the switcher is in the menu (MobileNav) */}
           {semesterData && (
-            <SemesterSwitcher
-              semesters={semesterData.semesters}
-              selected={semesterData.selected}
-            />
+            <div className="hidden md:block">
+              <SemesterSwitcher
+                semesters={semesterData.semesters}
+                selected={semesterData.selected}
+              />
+            </div>
           )}
           <ModeToggle />
           <NavBarClient />
