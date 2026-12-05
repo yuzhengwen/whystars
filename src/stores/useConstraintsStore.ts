@@ -3,9 +3,11 @@ import { DayConfig } from "@/components/constraint-inputs/ConstraintsInput";
 
 interface ConstraintsState {
   dayConfigs: DayConfig[];
-  addDayConfig: (config: DayConfig) => void;
+  /** Adds rules, skipping ones already in the list. */
+  addDayConfigs: (configs: DayConfig[]) => void;
   removeDayConfig: (index: number) => void;
-  setDayConfigAtIndex: (index: number, config: DayConfig) => void;
+  /** Replaces the rule at `index` with `configs` (an edit can pick several days). */
+  replaceDayConfig: (index: number, configs: DayConfig[]) => void;
   lockedList: string[];
   toggleLocked: (courseCode: string, toggle: boolean) => void;
 }
@@ -16,19 +18,31 @@ const sampleDayConfig: DayConfig[] = [
 ];
 */
 
+const withoutDuplicates = (list: DayConfig[]) => {
+  const seen = new Set<string>();
+  return list.filter((c) => {
+    const key = JSON.stringify([c.day, c.avoidDay, c.startTime, c.endTime]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
 export const useConstraintsStore = create<ConstraintsState>()((set) => ({
   dayConfigs: [],
-  addDayConfig: (config) =>
-    set((state) => ({ dayConfigs: [...state.dayConfigs, config] })),
+  addDayConfigs: (configs) =>
+    set((state) => ({
+      dayConfigs: withoutDuplicates([...state.dayConfigs, ...configs]),
+    })),
   removeDayConfig: (index) =>
     set((state) => ({
       dayConfigs: state.dayConfigs.filter((_, i) => i !== index),
     })),
-  setDayConfigAtIndex: (index, config) =>
+  replaceDayConfig: (index, configs) =>
     set((state) => {
-      const newConfigs = [...state.dayConfigs];
-      newConfigs[index] = config;
-      return { dayConfigs: newConfigs };
+      const next = [...state.dayConfigs];
+      next.splice(index, 1, ...configs);
+      return { dayConfigs: withoutDuplicates(next) };
     }),
   lockedList: [],
   toggleLocked: (courseCode, toggle) =>

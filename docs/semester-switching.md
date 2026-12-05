@@ -7,7 +7,8 @@ list, signed in or not, and whether the current timetable is saved.
 
 - The whole site shows **one semester at a time**: the `semester` cookie
   (fallbacks in `data-fetching.md` §6.5). The header switcher
-  (`src/components/navbar/SemesterSwitcher.tsx`) is on every page and changes
+  (`src/components/navbar/SemesterSwitcher.tsx`; in the hamburger menu on
+  mobile) is on every page and changes
   it for every page at once.
 - There is **one working timetable** (`useTimetableStore`, kept in
   `localStorage`, shared by all tabs). It belongs to one semester.
@@ -121,7 +122,8 @@ cleared.
 
 | Piece | File |
 |---|---|
-| Header switcher, prompts, unchosen-switch restore | `src/components/navbar/SemesterSwitcher.tsx` |
+| Switcher and prompts (header on desktop, hamburger menu on mobile) | `src/components/navbar/SemesterSwitcher.tsx`, `src/components/MobileNav.tsx` |
+| Keeping the store on the server's semester, unchosen-switch restore | `src/components/navbar/SemesterSync.tsx` |
 | Cookie + store switch + refresh | `src/hooks/useSemesterSwitch.ts` |
 | "Would anything be lost?" check | `src/hooks/useUnsavedTimetableCheck.ts` |
 | Save / clear dialog | `src/components/SaveCurrentTimetableDialog.tsx` |

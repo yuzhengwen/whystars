@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Select,
@@ -15,7 +15,6 @@ import {
   type UnsavedTimetable,
 } from "@/hooks/useUnsavedTimetableCheck";
 import { addTimetable } from "@/actions/timetable";
-import { setSemester } from "@/actions/semester";
 import { formatSemester } from "@/lib/semesterFormat";
 import SaveCurrentTimetableDialog from "@/components/SaveCurrentTimetableDialog";
 
@@ -23,16 +22,26 @@ type Props = {
   semesters: { value: string; label: string }[];
   /** Semester the server rendered this page with. */
   selected: string;
+  /** Runs after a switch went through (e.g. to close the mobile menu). */
+  onSwitched?: () => void;
+  /** Extra classes for the trigger, e.g. full width in the mobile menu. */
+  triggerClassName?: string;
 };
 
 /**
  * Header semester picker. Switching clears the working timetable and closes
  * any open timetable (the planner then shows "Select or Create Timetable");
- * an unsaved working timetable is offered to be saved first.
+ * an unsaved working timetable is offered to be saved first. Rendered in the
+ * header on desktop and in the mobile menu; SemesterSync (rendered once)
+ * keeps the working timetable on the server's semester.
  */
-export default function SemesterSwitcher({ semesters, selected }: Props) {
+export default function SemesterSwitcher({
+  semesters,
+  selected,
+  onSwitched,
+  triggerClassName = "",
+}: Props) {
   const router = useRouter();
-  const switchSemester = useTimetableStore((s) => s.switchSemester);
   const { switchTo, pending } = useSemesterSwitch();
   const checkUnsaved = useUnsavedTimetableCheck();
   const [checking, setChecking] = useState(false);
@@ -40,34 +49,11 @@ export default function SemesterSwitcher({ semesters, selected }: Props) {
     (UnsavedTimetable & { target: string }) | null
   >(null);
 
-  // Keep the local working timetable on the same semester as the server data.
-  // If the server moved semester without the user choosing it (no cookie yet
-  // and a newer semester was published, or the cookie was cleared) and there
-  // are modules in the working timetable, stay on the user's semester instead
-  // of silently clearing them.
-  const restoreTried = useRef(false);
-  useEffect(() => {
-    const { semester: local, modIndexesBasic } = useTimetableStore.getState();
-    const canRestore =
-      local !== null &&
-      local !== selected &&
-      modIndexesBasic.length > 0 &&
-      semesters.some((s) => s.value === local) &&
-      !restoreTried.current;
-    if (!canRestore) {
-      switchSemester(selected);
-      return;
-    }
-    restoreTried.current = true;
-    setSemester(local)
-      .then(() => router.refresh())
-      .catch(() => switchSemester(selected));
-  }, [selected, semesters, switchSemester, router]);
-
   const doSwitch = (value: string) => {
     switchTo(value, () => {
       // nothing is open after a switch: drop a stale ?timetableId
       if (window.location.pathname === "/plan") router.replace("/plan");
+      onSwitched?.();
     });
   };
 
@@ -93,7 +79,7 @@ export default function SemesterSwitcher({ semesters, selected }: Props) {
         <SelectTrigger
           size="sm"
           aria-label="Semester"
-          className="bg-background min-w-0"
+          className={`bg-background min-w-0 ${triggerClassName}`}
         >
           <SelectValue />
         </SelectTrigger>

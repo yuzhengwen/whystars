@@ -170,13 +170,15 @@ const filterConstraints = (
   function isIndexValid(index: IIndex) {
     return index.lessons.every((lesson) => {
       const { day, timeRange: lessonTimeRange } = parseLessonTiming(lesson);
-      const config = dayConfigs.find((c) => c.day === day);
-      if (config) {
-        if (config.avoidDay) return false; // any lesson on this day is invalid
-        const configTimeRange = new TimeRange(config.startTime, config.endTime);
-        return !configTimeRange.isOverlap(lessonTimeRange); // true if no overlap
-      }
-      return true; // if no config for that day, valid
+      // every rule for that day applies (there can be several)
+      return dayConfigs
+        .filter((c) => c.day === day)
+        .every((config) => {
+          if (config.avoidDay) return false; // any lesson on this day is invalid
+          if (!config.startTime || !config.endTime) return true; // incomplete
+          const range = new TimeRange(config.startTime, config.endTime);
+          return !range.isOverlap(lessonTimeRange); // true if no overlap
+        });
     });
   }
 
